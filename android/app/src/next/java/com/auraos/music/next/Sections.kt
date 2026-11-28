@@ -59,7 +59,9 @@ enum class SG(val g: Glyph) {
     Motion(Glyph("M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z", "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z")),
     Download(Glyph("M12 4v11M7.5 10.5 12 15l4.5-4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3", "M5 15h14v3a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z")),
     Upload(Glyph("M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3", "M5 15h14v3a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z")),
-    Reset(Glyph("M4 12a8 8 0 1 0 2.6-5.9M3.8 4.2v4.4h4.4M12 8v4.2l2.8 1.6", "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z"))
+    Reset(Glyph("M4 12a8 8 0 1 0 2.6-5.9M3.8 4.2v4.4h4.4M12 8v4.2l2.8 1.6", "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z")),
+    /** a character on a card, and an A: "translate" */
+    Language(Glyph("M3 5.5h10M8 3.5v2M5 9c1.5 3 4 5 7 6M11.5 9c-1 3.5-3.5 6-7.5 7.5M13.5 21l4-10 4 10M15 17.5h5", "M2.5 3h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-12a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"))
 }
 
 private val parsedPaths = HashMap<String, Path>()

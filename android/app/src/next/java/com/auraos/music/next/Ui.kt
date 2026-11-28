@@ -87,7 +87,7 @@ fun fmtSize(b: Long): String { var n = b.toDouble(); for (u in listOf("B", "KB",
 
 @Composable
 fun T(text: String, size: TextUnit = 15.sp, weight: FontWeight = FontWeight.Normal, color: Color = C.text, modifier: Modifier = Modifier, lines: Int = 1, align: TextAlign? = null, spacing: TextUnit = TextUnit.Unspecified, lh: TextUnit = TextUnit.Unspecified) =
-    Text(text, modifier, color = color, fontSize = size, fontWeight = weight, maxLines = lines, overflow = TextOverflow.Ellipsis, textAlign = align, letterSpacing = spacing, lineHeight = lh)
+    Text(Lang.tr(text), modifier, color = color, fontSize = size, fontWeight = weight, maxLines = lines, overflow = TextOverflow.Ellipsis, textAlign = align, letterSpacing = spacing, lineHeight = lh)
 
 /** Pages opened over the tabs (back closes them) */
 sealed class Page {

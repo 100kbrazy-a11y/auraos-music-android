@@ -66,8 +66,11 @@ object Prefs {
     val saving = MutableStateFlow(false)   // battery saver is in force right now
 
     private val s get() = Store.settings()
-    fun init(@Suppress("UNUSED_PARAMETER") c: Context) = reload()
+    fun init(c: Context) { Lang.load(c); reload() }
+    /** the language chosen in Settings › Appearance (a code like "es"), or "" to follow the phone */
+    fun setLanguage(code: String) { put("language", code); Lang.set(code) }
     fun reload() {
+        Lang.set(s.optString("language", ""))
         accent.value = s.optInt("accent", ACCENTS[0]); coverAccent.value = s.optBoolean("coverAccent", true)
         crossfade.value = s.optDouble("crossfade", 0.0).toFloat().coerceIn(0f, 12f)
         speed.value = s.optDouble("playSpeed", 1.0).toFloat().coerceIn(0.5f, 2f); speedPitch.value = s.optBoolean("playSpeedPitch", true)

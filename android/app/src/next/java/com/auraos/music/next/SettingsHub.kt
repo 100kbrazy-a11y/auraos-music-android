@@ -127,6 +127,7 @@ private fun searchIndex(): List<Found> = listOf(
     Found(SG.Scan, "Scan folders", "Library & Tabs", "add music import folder permission") { Nav.open(Page.Scanner) },
     Found(SG.Music, "Add music", "Library & Tabs", "songs folder pack youtube link") { Dialogs.sheet { AddMusicSheet() } },
     Found(SG.Download, "Concurrent downloads", "Library & Tabs", "download songs at once workers speed") { open("library") },
+    Found(SG.Language, "Language", "Appearance", "language idioma langue sprache lingua translate translation español français deutsch") { open("appearance") },
     Found(SG.Pulse, "Discord Rich Presence", "Appearance", "discord rpc listening status presence customize") { open("appearance") },
     Found(SG.Account, "Discord Rich Presence status", "About", "discord login sign in account presence") { open("about") },
     Found(SG.Layout, "Player layout", "Player", "order move hide spacing compact roomy") { open("player") },
@@ -445,6 +446,13 @@ private fun vizLyricsBlocks(): List<@Composable () -> Unit> = listOf(
 )
 
 private fun appearanceBlocks(): List<@Composable () -> Unit> = listOf(
+    {
+        // Language comes first: every language is written in itself, so anyone can find theirs
+        Group(null) {
+            val cur = Lang.code
+            SPick(SG.Language, "Language", Lang.LANGS.map { it.name }, Lang.LANGS.indexOfFirst { it.code == cur }.coerceAtLeast(0), sub = "Choose a language") { Prefs.setLanguage(Lang.LANGS[it].code) }
+        }
+    },
     {
         Group(null) {
             SRow(SG.Buttons, "Buttons", "Shape, size and style", chevron = true, onClick = { open("buttons") }); Div()

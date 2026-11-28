@@ -2,6 +2,16 @@
  "format": "Version numbers are MAJOR.MINOR.PATCH (big redesign . new features . fixes). Every update has a name. Newest first. Bump this file to ship an update.",
  "releases": [
   {
+   "version": "2.21.0",
+   "name": "The Languages Update",
+   "date": "2026-11-28",
+   "notes": [
+    "Strata now speaks your phone's language: Español, Français, Deutsch, Português, Italiano, Русский, Türkçe, 日本語, 한국어 and 中文. If your phone is set to one of them, the app starts in it; anything else stays English.",
+    "New Language option at the very top of Settings › Appearance (with a translate icon). Every language is written in its own language, so English is English and Spanish is Español. Changing it applies right away, and your music keeps playing.",
+    "Translated so far: the tabs, Settings, menus, the player, lyrics, sleep timer and the common messages. Long explanations and song, artist and album names stay as they are."
+   ]
+  },
+  {
    "version": "2.20.0",
    "name": "The Every Word Update",
    "date": "2026-11-27",
