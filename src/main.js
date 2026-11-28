@@ -17,6 +17,7 @@ import { idb } from "./store.js";
 import { diag } from "./diag.js";
 import { DiskFile, dropPicked, initLibraryURL, songFileURLNow, moveSongsToDisk, delSongFile } from "./files.js";
 import { nc, symbolFor } from "./native-chrome.js";
+import { LANGS, setLang, currentLang, langName } from "./i18n.js";
 import { search as searchOnline, details as resultDetails, bestSongMatch, bestAlbumMatch, same, songGenre, artistGenres, niceGenre, COMMON_GENRES } from "./lookup.js";
 
 const native = Capacitor.isNativePlatform();
@@ -49,7 +50,8 @@ const ICONS = {
   edit: ["M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"], globe: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z"],
   history: ["M12 21a9 9 0 1 0-8.5-6M3 9.5V15h5.5M12 7.5V12l3 2"], browse: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z"],
   chevron: ["M7 10l5 5 5-5"], logout: ["M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"],
-  filter: ["M4 6h16M7 12h10M10 18h4"], tag: ["M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01"],
+  filter: ["M4 6h16M7 12h10M10 18h4"],
+  translate: ["M3 5.5h10M8 3.5v2M5 9c1.5 3 4 5 7 6M11.5 9c-1 3.5-3.5 6-7.5 7.5M13.5 21l4-10 4 10M15 17.5h5"], tag: ["M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01"],
   cut: ["M6 6.5a2.5 2.5 0 1 0 0 .01M6 17.5a2.5 2.5 0 1 0 0 .01M8.1 8 20 18M8.1 16 20 6"],
   compress: ["M4 14h6v6M20 10h-6V4M14 10l6.5-6.5M3.5 20.5 10 14"],
   sun: ["M12 7.6a4.4 4.4 0 1 0 0 8.8 4.4 4.4 0 0 0 0-8.8zM12 2.2v2.2M12 19.6v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.2 12h2.2M19.6 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"],
@@ -1673,7 +1675,9 @@ function pageSettings() {
   const [lrRow, lrBox, lrUpd] = fold("lyrics", "Scroll Timers", () => `${+s.lyricReturn || 1.5} s`,
     h("div", {}, h("div", { class: "s fold-note" }, "After you stop scrolling, lyrics glide back to the current line, and sideways the player comes back, after:"), lrChips));
   lrLabel = lrUpd;
+  const langVal = h("span", { class: "val" }, langName());
   const look = group("Look & Feel",
+    item("translate", "Language", "", () => languageMenu(langVal), langVal),
     item("spark", "Motion Effects", "Sliding pages, glow, living background", () => {
       s.motion = !motion(); lib.saveMeta(); mSw.classList.toggle("on", motion()); document.body.classList.toggle("nomotion", !motion());
     }, mSw),
@@ -1700,6 +1704,16 @@ function pageSettings() {
   p.append(...[summary, mine, play, look, share].filter(Boolean),
     h("div", { class: "empty", style: { padding: "10px 30px 40px", fontSize: "12px" } }, "Strata Music · music packs work on iPhone, Android and the desktop app"));
   return p;
+}
+
+/** the language picker: every language is written in itself, so anyone can find theirs */
+function languageMenu(valEl) {
+  const cur = currentLang();
+  menuSheet(h("div", { class: "sh-head" }, icon("translate"), h("div", { class: "meta" }, h("div", { class: "t" }, "Language"), h("div", { class: "s" }, "Choose a language"))),
+    LANGS.map((l) => ({
+      icon: "translate", label: l.name, right: l.code === cur ? icon("check") : null,
+      run: () => { lib.meta.settings.language = l.code; lib.saveMeta(); setLang(l.code); if (valEl) valEl.textContent = l.name; },
+    })));
 }
 
 // ---- popups: Add Music, Library options, Remove All Music
@@ -4552,6 +4566,7 @@ function back() {
 async function boot() {
   document.body.classList.toggle("nomotion", false);
   await lib.load();
+  setLang(lib.meta.settings.language || "");     // the language chosen in Settings, else the phone's
   document.body.classList.toggle("nomotion", !motion());
   persistStorage();
   buildTabs();
