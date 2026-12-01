@@ -176,6 +176,12 @@ object Ctl {
         if (Prefs.shuffle.value) { val f = l[i]; l = listOf(f) + (l - f).shuffled(); i = 0 }
         load(ctx, l, i, 0, true)
     }
+    /** a list from a set point in one song (Strata Sphere hand-offs) */
+    fun playAt(ctx: Context, list: List<Song>, index: Int, posMs: Long, label: String = "") {
+        if (list.isEmpty()) return
+        orig = list; context.value = label
+        load(ctx, list, index.coerceIn(0, list.size - 1), posMs, true)
+    }
     fun shuffleAll(ctx: Context, list: List<Song>, label: String = "") { if (list.isNotEmpty()) play(ctx, list, list.indices.random(), label, true) }
 
     private fun cur(): Int = NativePlayer.state.value.index

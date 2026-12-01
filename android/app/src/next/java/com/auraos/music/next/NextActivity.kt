@@ -70,6 +70,7 @@ class NextActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         Store.init(this)
+        Sphere.load()
         Coil.setImageLoader(
             ImageLoader.Builder(this)
                 .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.08).build() }
@@ -103,6 +104,15 @@ class NextActivity : ComponentActivity() {
         i?.getStringExtra("decodeTest")?.let { SelfTest.run(this, it); return }
         i?.getStringExtra("asrTest")?.let { SelfTest.asr(this, it); return }
         i?.getStringExtra("open")?.let { o -> Tour.open(this, o); return }
+        // a Strata Sphere code scanned with the phone's own camera
+        val data: android.net.Uri? = i?.data
+        if (i?.action == Intent.ACTION_VIEW && data != null && data.scheme == "strata" && data.host == "sphere") {
+            val link = data.toString()
+            Nav.stack.clear(); Nav.open(Page.SettingsSection("sphere"))
+            if (Sphere.computer.value == null) Sphere.pair(link) { err -> if (err != null) Toasts.show(err) }
+            else Dialogs.show { Confirm("Pair with a new computer?", "This phone is paired with ${Sphere.computer.value?.name}. Pair with the one you scanned instead?", "Pair") { Sphere.pair(link) { err -> if (err != null) Toasts.show(err) } } }
+            return
+        }
         if (i?.action == Intent.ACTION_SEND) { val t = i.getStringExtra(Intent.EXTRA_TEXT) ?: return; Nav.stack.clear(); Nav.open(Page.Search); Yt.link(t) }
     }
     override fun onStart() { super.onStart(); VizHold.fg = true; VizHold.refresh(NativePlayer.state.value.playing, Prefs.motion.value && !Prefs.saving.value) }

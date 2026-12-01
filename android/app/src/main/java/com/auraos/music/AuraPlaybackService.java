@@ -143,7 +143,7 @@ public class AuraPlaybackService extends MediaSessionService {
     // ------------------------------------------------------------------ commands (main thread)
     static MediaItem item(Context c, JSObject o) {
         String path = o.getString("path", "");
-        Uri uri = path.startsWith("file:") || path.startsWith("content:") ? Uri.parse(path) : Uri.fromFile(new File(c.getFilesDir(), path));
+        Uri uri = path.startsWith("file:") || path.startsWith("content:") || path.startsWith("http:") || path.startsWith("https:") ? Uri.parse(path) : Uri.fromFile(new File(c.getFilesDir(), path));
         MediaMetadata md = new MediaMetadata.Builder()
             .setTitle(o.getString("title", ""))
             .setArtist(o.getString("artist", ""))

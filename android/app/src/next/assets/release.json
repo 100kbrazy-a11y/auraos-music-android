@@ -2,6 +2,17 @@
  "format": "Version numbers are MAJOR.MINOR.PATCH (big redesign . new features . fixes). Every update has a name. Newest first. Bump this file to ship an update.",
  "releases": [
   {
+   "version": "2.22.0",
+   "name": "The Strata-Sphere Update",
+   "date": "2026-12-01",
+   "notes": [
+    "Strata Sphere: pair your phone with Strata Music on your computer (Kernora OS or Debian, version 1.0.1) by scanning the QR code it shows. Settings › Strata Sphere › Scan the QR code, or scan it with your camera. No camera handy? Type the 6-digit code.",
+    "Play your computer from your phone, like Spotify Connect: see what's playing with its cover, play, pause, skip, seek, volume, shuffle and repeat, and start any of its songs or playlists.",
+    "Move a song mid-listen: Play on this phone picks up the computer's song from the same second, and Play on computer sends what your phone is playing over and carries on there.",
+    "Sync both ways: get the computer's songs (or a whole playlist) onto your phone with their covers and tags, and send your phone's songs to the computer. It all stays on your own Wi-Fi."
+   ]
+  },
+  {
    "version": "2.21.0",
    "name": "The Languages Update",
    "date": "2026-11-28",
@@ -21,7 +32,7 @@
     "New Timing button on the lyrics page: fine nudge in steps of 0.05 s with a slider and quick buttons, per song.",
     "New Tap along: play the song and tap as each line starts, like QuickLRC. Your taps become the song's lyrics and the words are timed from them.",
     "Re-sync now also works on lyrics that came with word times: it times the words again on this phone from the lines' times."
-  ]
+   ]
   },
   {
    "version": "2.19.1",
@@ -40,7 +51,7 @@
     "When you open the app fresh and a newer version is out, a popup tells you its name and what's new, with Update (downloads, then installs) and Later.",
     "Every 10 minutes the app looks on GitHub for a new version and sends a notification the moment there is one: \"New update for Strata x.y.z out now!!\". Once per version, tap it to open the app and update. Android can stretch the 10 minutes when the phone is dozing or has battery limits on this app, and nothing runs after you Force stop the app until you open it again.",
     "Settings › Updates has a switch for the update notifications."
-  ]
+   ]
   },
   {
    "version": "2.18.0",

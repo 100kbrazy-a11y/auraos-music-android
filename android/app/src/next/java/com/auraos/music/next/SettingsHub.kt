@@ -145,6 +145,7 @@ private fun searchIndex(): List<Found> = listOf(
     Found(SG.Motion, "Motion effects", "Appearance", "animation background battery saver timing") { open("motion") },
     Found(SG.Motion, "Falling leaves", "Appearance", "thanksgiving autumn fall leaf background") { open("motion") },
     Found(SG.Feel, "Haptics", "Appearance", "touch vibration buzz scroll timer tucked") { open("touch") },
+    Found(SG.Sphere, "Strata Sphere", "Settings", "computer pc laptop kernora debian linux pair qr code remote control sync connect cast play on") { open("sphere") },
     Found(SG.Download, "Downloads", "Library", "download manager queue speed pause stop retry songs at once") { open("downloads") },
     Found(SG.Playback, "Crossfade", "Playback", "blend beats gapless") { open("playback") },
     Found(SG.Playback, "Equalizer", "Playback", "eq bass treble") { open("playback") },
@@ -200,6 +201,7 @@ fun SettingsPage() {
                         }
                     }
                     HubRow(SG.Music, "Playback", "Crossfade and equalizer") { open("playback") }
+                    HubRow(SG.Sphere, "Strata Sphere", "Play and sync with your computer") { open("sphere") }
                     HubRow(SG.Info, "About", "Updates, accounts and diagnostics") { open("about") }
                 }
             }
@@ -216,11 +218,11 @@ fun SettingsSectionPage(id: String) {
     val ls = rememberLazyListState()
     val title = when (id) {
         "library" -> "Library & Tabs"; "player" -> "Player Layout"; "vizlyrics" -> "Visualizer & Lyrics"; "appearance" -> "Appearance"; "buttons" -> "Buttons"
-        "colors" -> "Colors"; "shapes" -> "Shapes"; "motion" -> "Motion"; "touch" -> "Touch"; "playback" -> "Playback"; "downloads" -> "Downloads"; else -> "About"
+        "colors" -> "Colors"; "shapes" -> "Shapes"; "motion" -> "Motion"; "touch" -> "Touch"; "playback" -> "Playback"; "downloads" -> "Downloads"; "sphere" -> "Strata Sphere"; else -> "About"
     }
     val blocks: List<@Composable () -> Unit> = when (id) {
         "library" -> libraryBlocks(); "player" -> playerBlocks(); "vizlyrics" -> vizLyricsBlocks(); "appearance" -> appearanceBlocks(); "buttons" -> buttonsBlocks()
-        "colors" -> colorBlocks(); "shapes" -> shapeBlocks(); "motion" -> motionBlocks(); "touch" -> touchBlocks(); "playback" -> playbackBlocks(); "downloads" -> downloadBlocks(); else -> aboutBlocks()
+        "colors" -> colorBlocks(); "shapes" -> shapeBlocks(); "motion" -> motionBlocks(); "touch" -> touchBlocks(); "playback" -> playbackBlocks(); "downloads" -> downloadBlocks(); "sphere" -> sphereBlocks(); else -> aboutBlocks()
     }
     Box(Modifier.fillMaxSize().background(C.bg)) {
         Aurora(motion && !saving && !ls.isScrollInProgress)

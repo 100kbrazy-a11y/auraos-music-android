@@ -10,7 +10,12 @@
     <uses-permission android:name="android.permission.BLUETOOTH" tools:node="remove" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" tools:node="remove" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <application android:label="Strata Music Next" tools:replace="android:label">
+    <!-- Strata Sphere: the computer's "I'm here" broadcasts -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Strata Sphere talks to the computer over plain http on the local network -->
+    <application android:label="Strata Music Next" android:usesCleartextTraffic="true" tools:replace="android:label">
         <receiver android:name="com.auraos.music.next.UpdateReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="com.auraos.music.next.UPDATE_CHECK" />
@@ -31,6 +36,12 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="strata" android:host="sphere" />
             </intent-filter>
             <intent-filter android:label="Add to Strata Music">
                 <action android:name="android.intent.action.SEND" />

@@ -1,0 +1,367 @@
+package com.auraos.music.next
+
+import android.content.Context
+import android.net.Uri
+import android.net.wifi.WifiManager
+import android.os.Build
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.URL
+import java.net.URLEncoder
+
+/**
+ * Strata Sphere: this phone and Strata Music on a computer (Kernora / Debian) as one player.
+ * Pairing is a QR code the computer shows (strata://sphere?h=ip,ip&p=port&c=code&n=name&id=id); after that the phone
+ * holds a key and talks to the computer's little HTTP server on the same Wi-Fi: it plays the computer like Spotify
+ * Connect, moves songs between the two mid-listen, and syncs music both ways. The computer also says "I'm here" on
+ * UDP 8738, so a new address after a router restart is found again by itself.
+ */
+object Sphere {
+    data class Computer(val id: String, val name: String, val hosts: List<String>, val port: Int, val key: String)
+    data class RSong(val id: String, val title: String, val artist: String, val album: String, val albumArtist: String, val track: Int,
+                     val disc: Int, val year: String, val genre: String, val dur: Double, val size: Long, val ext: String, val cover: Boolean)
+    data class RState(val playing: Boolean = false, val pos: Double = 0.0, val dur: Double = 0.0, val at: Long = 0, val song: RSong? = null,
+                      val volume: Double = 1.0, val shuffle: Boolean = false, val repeat: Int = 0, val context: String = "",
+                      val upNext: List<RSong> = emptyList(), val rev: Int = 0, val libRev: Int = 0)
+    data class RLibrary(val songs: List<RSong> = emptyList(), val playlists: List<Pair<String, List<String>>> = emptyList(), val rev: Int = -1)
+
+    val computer = MutableStateFlow<Computer?>(null)
+    val online = MutableStateFlow(false)
+    val state = MutableStateFlow(RState())
+    val library = MutableStateFlow(RLibrary())
+    /** song id -> 0..1 while it's coming to the phone (or going to the computer) */
+    val transfers = MutableStateFlow<Map<String, Float>>(emptyMap())
+    val busy = MutableStateFlow("")
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var poller: Job? = null
+    private var host: String = ""
+    private val pending = java.util.concurrent.ConcurrentHashMap<String, Job>()
+
+    fun load() {
+        val j = Store.settings().optJSONObject("sphere") ?: return
+        val hosts = j.optJSONArray("hosts")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+        if (j.optString("key").isNotEmpty()) computer.value = Computer(j.optString("id"), j.optString("name"), hosts, j.optInt("port", 8737), j.optString("key"))
+        host = j.optString("host")
+    }
+    private fun save(c: Computer?) {
+        computer.value = c
+        if (c == null) Store.settings().remove("sphere")
+        else Store.settings().put("sphere", JSONObject().put("id", c.id).put("name", c.name).put("hosts", JSONArray(c.hosts)).put("port", c.port)
+            .put("key", c.key).put("host", host))
+        Store.save()
+    }
+
+    // ------------------------------------------------------------------ talking to the computer
+
+    private class Res(val code: Int, val body: ByteArray) { val text get() = String(body); val json get() = try { JSONObject(text) } catch (_: Exception) { JSONObject() } }
+
+    private fun call(h: String, port: Int, path: String, method: String = "GET", body: ByteArray? = null, key: String? = computer.value?.key, timeout: Int = 6000): Res {
+        val c = URL("http://$h:$port$path").openConnection() as HttpURLConnection
+        c.connectTimeout = 2500; c.readTimeout = timeout; c.requestMethod = method; c.useCaches = false
+        if (key != null) c.setRequestProperty("X-Strata-Key", key)
+        if (body != null) { c.doOutput = true; c.setRequestProperty("Content-Type", "application/json"); c.setFixedLengthStreamingMode(body.size); c.outputStream.use { it.write(body) } }
+        return try {
+            val code = c.responseCode
+            Res(code, (if (code < 400) c.inputStream else c.errorStream)?.use { it.readBytes() } ?: ByteArray(0))
+        } finally { c.disconnect() }
+    }
+
+    /** a request to the paired computer, trying the address that worked last, the others, then the beacon */
+    private fun req(path: String, method: String = "GET", body: JSONObject? = null, timeout: Int = 6000): Res? {
+        val c = computer.value ?: return null
+        val bytes = body?.toString()?.toByteArray()
+        val tries = (listOf(host) + c.hosts).filter { it.isNotEmpty() }.distinct()
+        for (h in tries) {
+            try {
+                val r = call(h, c.port, path, method, bytes, timeout = timeout)
+                if (r.code == 401) { online.value = false; busy.value = "unpaired"; return r }
+                if (h != host) { host = h; save(c) }
+                online.value = true
+                return r
+            } catch (_: Exception) { }
+        }
+        // moved? listen for its beacon
+        val found = listen(c.id, 4000)
+        if (found != null && found != host) {
+            host = found; save(c.copy(hosts = (listOf(found) + c.hosts).distinct().take(4)))
+            try { val r = call(found, c.port, path, method, bytes, timeout = timeout); online.value = true; return r } catch (_: Exception) { }
+        }
+        online.value = false
+        return null
+    }
+
+    /** waits for a computer's "I'm here" on UDP 8738; with [id] only that one. Returns its address */
+    private fun listen(id: String?, ms: Int): String? {
+        val wifi = Store.app.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val lock = wifi?.createMulticastLock("strata-sphere")?.apply { setReferenceCounted(false); try { acquire() } catch (_: Exception) { } }
+        try {
+            DatagramSocket(null).use { s ->
+                s.reuseAddress = true; s.broadcast = true; s.soTimeout = 800
+                s.bind(InetSocketAddress(8738))
+                val end = System.currentTimeMillis() + ms
+                val buf = ByteArray(1024)
+                while (System.currentTimeMillis() < end) {
+                    val p = DatagramPacket(buf, buf.size)
+                    try { s.receive(p) } catch (_: java.net.SocketTimeoutException) { continue }
+                    val j = try { JSONObject(String(p.data, 0, p.length)) } catch (_: Exception) { continue }
+                    if (j.optInt("strata") == 1 && (id == null || j.optString("id") == id)) return p.address.hostAddress
+                }
+            }
+        } catch (_: Exception) {
+        } finally { try { lock?.release() } catch (_: Exception) { } }
+        return null
+    }
+
+    fun songUrl(id: String): String { val c = computer.value ?: return ""; return "http://${host.ifEmpty { c.hosts.firstOrNull() ?: "" }}:${c.port}/song/$id?k=${c.key}" }
+    fun coverUrl(id: String): String { val c = computer.value ?: return ""; return "http://${host.ifEmpty { c.hosts.firstOrNull() ?: "" }}:${c.port}/cover/$id?k=${c.key}" }
+
+    // ------------------------------------------------------------------ pairing
+
+    /** from the QR code (or typed address + code). Calls back on the main thread with null on success or what went wrong */
+    fun pair(link: String, done: (String?) -> Unit) {
+        val u = try { Uri.parse(link.trim()) } catch (_: Exception) { null }
+        if (u == null || u.scheme != "strata" || u.host != "sphere") { done("That isn't a Strata Sphere code"); return }
+        val hosts = (u.getQueryParameter("h") ?: "").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        pairWith(hosts, u.getQueryParameter("p")?.toIntOrNull() ?: 8737, u.getQueryParameter("c") ?: "", u.getQueryParameter("id"), done)
+    }
+
+    fun pairWith(hostsIn: List<String>, port: Int, code: String, id: String?, done: (String?) -> Unit) {
+        busy.value = "pairing"
+        scope.launch {
+            var hosts = hostsIn
+            if (hosts.isEmpty()) listen(id, 5000)?.let { hosts = listOf(it) }
+            val name = (Build.MODEL ?: "Phone").let { m -> if (Build.MANUFACTURER != null && !m.startsWith(Build.MANUFACTURER, true) && !m.startsWith("Pixel")) "${Build.MANUFACTURER} $m" else m }
+            var err: String? = if (hosts.isEmpty()) "Couldn't find the computer. Are both on the same Wi-Fi?" else null
+            for (h in hosts) {
+                try {
+                    val r = call(h, port, "/pair", "POST", JSONObject().put("code", code.trim()).put("name", name).toString().toByteArray(), key = null)
+                    when (r.code) {
+                        200 -> {
+                            val j = r.json; host = h
+                            save(Computer(j.optString("id", id ?: ""), j.optString("name", "Computer"), hosts, port, j.optString("key")))
+                            err = null; break
+                        }
+                        403 -> { err = "That code didn't work. Show a new one on the computer and try again"; break }
+                        429 -> { err = "Too many tries. Wait a minute and try again"; break }
+                        else -> err = "The computer said no (${r.code})"
+                    }
+                } catch (_: Exception) { err = "Couldn't reach the computer. Are both on the same Wi-Fi?" }
+            }
+            busy.value = ""
+            withContext(Dispatchers.Main) {
+                if (err == null) { online.value = true; Toasts.show("Paired with ${computer.value?.name}"); refreshLibrary() }
+                done(err)
+            }
+        }
+    }
+
+    fun forget() { stop(); host = ""; save(null); state.value = RState(); library.value = RLibrary(); online.value = false }
+
+    // ------------------------------------------------------------------ the computer's player
+
+    private fun rsong(o: JSONObject?) = o?.let {
+        RSong(it.optString("id"), it.optString("title"), it.optString("artist"), it.optString("album"), it.optString("albumArtist"), it.optInt("track"),
+            it.optInt("disc"), it.optString("year"), it.optString("genre"), it.optDouble("duration", 0.0), it.optLong("size"), it.optString("ext"), it.optBoolean("cover"))
+    }
+    private fun parseState(j: JSONObject): RState {
+        val up = j.optJSONArray("upNext")
+        return RState(j.optBoolean("playing"), j.optDouble("position", 0.0), j.optDouble("duration", 0.0), System.currentTimeMillis(), rsong(j.optJSONObject("song")),
+            j.optDouble("volume", 1.0), j.optBoolean("shuffle"), j.optInt("repeat"), j.optString("context"),
+            (0 until (up?.length() ?: 0)).mapNotNull { rsong(up?.optJSONObject(it)) }, j.optInt("rev"), j.optInt("library"))
+    }
+    /** where the computer's song is now, guessed between updates */
+    fun livePos(s: RState = state.value): Double = if (s.playing) (s.pos + (System.currentTimeMillis() - s.at) / 1000.0).coerceAtMost(s.dur.coerceAtLeast(s.pos)) else s.pos
+
+    /** keeps [state] fresh while the Sphere page is open: long polls, so changes arrive at once */
+    fun start() {
+        if (poller?.isActive == true || computer.value == null) return
+        poller = scope.launch {
+            var rev = 0
+            while (isActive && computer.value != null) {
+                val r = req(if (rev > 0) "/state?since=$rev" else "/state", timeout = 30000)
+                if (r == null || r.code != 200) { delay(if (r?.code == 401) 10000 else 3000); rev = 0; continue }
+                val s = parseState(r.json)
+                state.value = s; rev = s.rev
+                if (s.libRev != library.value.rev) refreshLibrary()
+            }
+        }
+    }
+    fun stop() { poller?.cancel(); poller = null }
+
+    fun cmd(what: String, extra: JSONObject.() -> Unit = {}) {
+        // feels instant: update the local copy first
+        val s = state.value
+        when (what) {
+            "toggle" -> state.value = s.copy(playing = !s.playing, pos = livePos(s), at = System.currentTimeMillis())
+            "seek" -> { val o = JSONObject().apply(extra); state.value = s.copy(pos = o.optDouble("t"), at = System.currentTimeMillis()) }
+            "volume" -> { val o = JSONObject().apply(extra); state.value = s.copy(volume = o.optDouble("v")) }
+        }
+        val body = JSONObject().put("do", what).apply(extra)
+        if (what == "seek" || what == "volume") {             // dragging: only the latest one goes out
+            pending[what]?.cancel()
+            pending[what] = scope.launch { delay(90); req("/cmd", "POST", body) }
+        } else scope.launch { req("/cmd", "POST", body) }
+    }
+
+    fun refreshLibrary() {
+        scope.launch {
+            val r = req("/library", timeout = 20000) ?: return@launch
+            if (r.code != 200) return@launch
+            val j = r.json
+            val a = j.optJSONArray("songs") ?: JSONArray()
+            val pl = j.optJSONArray("playlists") ?: JSONArray()
+            library.value = RLibrary((0 until a.length()).mapNotNull { rsong(a.optJSONObject(it)) },
+                (0 until pl.length()).mapNotNull { pl.optJSONObject(it) }.map { p -> p.optString("name") to (p.optJSONArray("songs")?.let { s -> (0 until s.length()).map { s.optString(it) } } ?: emptyList()) },
+                j.optInt("rev"))
+        }
+    }
+
+    // ------------------------------------------------------------------ moving music
+
+    private fun key(t: String, a: String) = t.trim().lowercase() + "\u0001" + primaryArtist(a).trim().lowercase()
+    fun onPhone(r: RSong): Song? { val k = key(r.title, r.artist); return Store.songs.value.firstOrNull { key(it.title, it.artist) == k } }
+    fun onComputer(s: Song): RSong? { val k = key(s.title, s.artist); return library.value.songs.firstOrNull { key(it.title, it.artist) == k } }
+
+    /** the computer's song as a phone song that streams from it (not in the library: it plays and goes) */
+    private fun streamed(r: RSong): Song = Song(JSONObject().put("id", "sphere-" + r.id).put("file", songUrl(r.id)).put("title", r.title).put("artist", r.artist)
+        .put("album", r.album).put("albumartist", r.albumArtist).put("duration", r.dur))
+
+    /** "Play on this phone": the computer's song carries on here from the same second; the computer pauses */
+    fun takeOver(ctx: Context) {
+        val s = state.value; val r = s.song ?: return
+        val at = (livePos(s) * 1000).toLong()
+        val local = onPhone(r)
+        val list = listOf(local ?: streamed(r)) + s.upNext.map { onPhone(it) ?: streamed(it) }
+        Ctl.playAt(ctx, list, 0, at, "From ${computer.value?.name ?: "your computer"}")
+        if (s.playing) cmd("pause")
+        Toasts.show("Playing on this phone")
+    }
+
+    /** "Play on computer": the phone's song carries on there; sends the file first when the computer doesn't have it */
+    fun handOff(done: (Boolean) -> Unit = {}) {
+        val st = com.auraos.music.NativePlayer.state.value
+        val cur = Ctl.queue.value.getOrNull(st.index) ?: return
+        val at = st.pos / 1000.0
+        val wasPlaying = st.playing
+        if (cur.id.startsWith("sphere-")) {                       // it came from the computer anyway
+            cmd("playSongs") { put("ids", JSONArray(listOf(cur.id.removePrefix("sphere-")))); put("at", at) }
+            if (wasPlaying) com.auraos.music.NativePlayer.toggle()
+            done(true); return
+        }
+        val there = onComputer(cur)
+        if (there != null) {
+            cmd("playSongs") { put("ids", JSONArray(listOf(there.id))); put("at", at); put("context", "From your phone") }
+            if (wasPlaying) com.auraos.music.NativePlayer.toggle()
+            Toasts.show("Playing on ${computer.value?.name}")
+            done(true); return
+        }
+        busy.value = "sending"
+        scope.launch {
+            val ok = upload(cur, play = true, at = at)
+            busy.value = ""
+            withContext(Dispatchers.Main) {
+                if (ok) { if (wasPlaying) com.auraos.music.NativePlayer.toggle(); Toasts.show("Playing on ${computer.value?.name}") }
+                else Toasts.show("Couldn't send it to the computer")
+                done(ok)
+            }
+        }
+    }
+
+    /** a phone song to the computer's library */
+    private fun upload(s: Song, play: Boolean = false, at: Double = 0.0): Boolean {
+        val c = computer.value ?: return false
+        val f = File(Store.app.filesDir, s.path)
+        if (!f.exists()) return false
+        fun e(v: String) = URLEncoder.encode(v, "UTF-8")
+        val q = "/upload?name=${e(f.name)}&title=${e(s.title)}&artist=${e(s.artist)}&album=${e(s.album)}" + if (play) "&play=1&at=$at" else ""
+        val tries = (listOf(host) + c.hosts).filter { it.isNotEmpty() }.distinct()
+        for (h in tries) {
+            try {
+                val con = URL("http://$h:${c.port}$q").openConnection() as HttpURLConnection
+                con.connectTimeout = 3000; con.readTimeout = 120000; con.requestMethod = "POST"; con.doOutput = true
+                con.setRequestProperty("X-Strata-Key", c.key); con.setRequestProperty("Content-Type", "application/octet-stream")
+                con.setFixedLengthStreamingMode(f.length())
+                val total = f.length().coerceAtLeast(1); var sent = 0L
+                con.outputStream.use { out -> f.inputStream().use { inp ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) { val n = inp.read(buf); if (n < 0) break; out.write(buf, 0, n); sent += n; progress(s.id, sent.toFloat() / total) }
+                } }
+                val ok = con.responseCode == 200
+                con.disconnect()
+                progress(s.id, null)
+                if (ok) { host = h; return true }
+            } catch (_: Exception) { progress(s.id, null) }
+        }
+        return false
+    }
+
+    private fun progress(id: String, p: Float?) { transfers.value = if (p == null) transfers.value - id else transfers.value + (id to p) }
+
+    /** the computer's song into the phone's library, tags and cover included */
+    private fun download(r: RSong): Song? {
+        onPhone(r)?.let { return it }
+        val c = computer.value ?: return null
+        val tmp = File(Store.app.cacheDir, "sphere-${r.id}.${r.ext.ifEmpty { "mp3" }}")
+        try {
+            val con = URL(songUrl(r.id)).openConnection() as HttpURLConnection
+            con.connectTimeout = 3000; con.readTimeout = 60000
+            con.setRequestProperty("X-Strata-Key", c.key)
+            if (con.responseCode != 200) { con.disconnect(); return null }
+            val total = con.contentLengthLong.takeIf { it > 0 } ?: r.size.coerceAtLeast(1)
+            var got = 0L
+            con.inputStream.use { inp -> tmp.outputStream().use { out ->
+                val buf = ByteArray(64 * 1024)
+                while (true) { val n = inp.read(buf); if (n < 0) break; out.write(buf, 0, n); got += n; progress(r.id, got.toFloat() / total) }
+            } }
+            con.disconnect()
+            val cover = if (r.cover) try { req("/cover/${r.id}")?.takeIf { it.code == 200 }?.body } catch (_: Exception) { null } else null
+            val s = Store.register(tmp, r.ext.ifEmpty { "mp3" }, Meta(r.title, r.artist, r.album, r.track.takeIf { it > 0 }, cover,
+                r.albumArtist.ifBlank { null }, r.year.ifBlank { null }, r.genre.ifBlank { null }, r.disc.takeIf { it > 0 }))
+            return s ?: Store.song(Store.lastDupId ?: "")
+        } catch (_: Exception) {
+            tmp.delete(); return null
+        } finally { progress(r.id, null) }
+    }
+
+    fun downloadSongs(songs: List<RSong>, playlist: String? = null) {
+        if (songs.isEmpty()) return
+        busy.value = "syncing"
+        scope.launch {
+            var n = 0
+            val ids = mutableListOf<String>()
+            for (r in songs) { val had = onPhone(r) != null; val s = download(r); if (s != null) { ids += s.id; if (!had) n++ } }
+            if (playlist != null && ids.isNotEmpty()) withContext(Dispatchers.Main) {
+                if (Store.meta.optJSONObject("playlists")?.has(playlist) == true) Store.setPlaylist(playlist, ids) else Store.newPlaylist(playlist, ids)
+            }
+            busy.value = ""
+            withContext(Dispatchers.Main) { Toasts.show(if (n == 0) "Already on your phone" else "${plural(n, "song")} now on your phone") }
+        }
+    }
+
+    fun sendSongs(songs: List<Song>) {
+        if (songs.isEmpty()) return
+        busy.value = "sending"
+        scope.launch {
+            var n = 0
+            for (s in songs) if (upload(s)) n++
+            busy.value = ""
+            refreshLibrary()
+            withContext(Dispatchers.Main) { Toasts.show(if (n == 0) "Couldn't send them" else "${plural(n, "song")} sent to ${computer.value?.name}") }
+        }
+    }
+}

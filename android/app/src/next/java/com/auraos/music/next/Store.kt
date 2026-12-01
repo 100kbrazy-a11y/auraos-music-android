@@ -25,7 +25,8 @@ import java.util.zip.ZipInputStream
 class Song(val j: JSONObject) {
     val id: String = j.optString("id")
     val file: String = j.optString("file")
-    val path: String get() = "Songs/$file"
+    /** a song streaming from Strata Sphere carries its address instead of a file */
+    val path: String get() = if (file.startsWith("http://")) file else "Songs/$file"
     val title: String = j.optString("title").ifBlank { file.substringAfterLast('/').substringBeforeLast('.').ifBlank { "Untitled" } }
     val artist: String = j.optString("artist")
     val album: String = j.optString("album")
