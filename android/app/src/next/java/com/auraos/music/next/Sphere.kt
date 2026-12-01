@@ -302,9 +302,22 @@ object Sphere {
                     while (true) { val n = inp.read(buf); if (n < 0) break; out.write(buf, 0, n); sent += n; progress(s.id, sent.toFloat() / total) }
                 } }
                 val ok = con.responseCode == 200
+                val newId = if (ok) try { JSONObject(con.inputStream.use { it.readBytes() }.decodeToString()).optString("id") } catch (_: Exception) { "" } else ""
                 con.disconnect()
                 progress(s.id, null)
-                if (ok) { host = h; return true }
+                if (ok) {
+                    host = h
+                    // the cover the phone has for it goes along, so the song looks the same on both
+                    val cf = if (s.cover.isNotEmpty()) Store.coverFile(s.cover) else null
+                    if (newId.isNotEmpty() && cf != null && cf.exists()) try {
+                        val cc = URL("http://$h:${c.port}/coverup/$newId").openConnection() as HttpURLConnection
+                        cc.connectTimeout = 3000; cc.readTimeout = 15000; cc.requestMethod = "POST"; cc.doOutput = true
+                        cc.setRequestProperty("X-Strata-Key", c.key); cc.setFixedLengthStreamingMode(cf.length())
+                        cc.outputStream.use { o -> cf.inputStream().use { it.copyTo(o) } }
+                        cc.responseCode; cc.disconnect()
+                    } catch (_: Exception) { }
+                    return true
+                }
             } catch (_: Exception) { progress(s.id, null) }
         }
         return false
