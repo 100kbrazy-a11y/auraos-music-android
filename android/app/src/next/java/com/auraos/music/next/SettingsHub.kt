@@ -548,7 +548,7 @@ private fun shapeBlocks(): List<@Composable () -> Unit> = listOf(
     {
         Group("Album art in lists") {
             val sh = Cfg.artShape.use()
-            SChoice("Shape", listOf("Rounded", "Circle", "Square"), sh) { Cfg.artShape.set(it) }
+            SChoice("Shape", listOf("Rounded", "Circle", "Square", "Material You"), sh) { Cfg.artShape.set(it) }
             if (sh == 0) { val r = Cfg.artRadius.use(); SSlider("Corner roundness", "", "${r.toInt()} dp", r, 0f..24f, 1f) { Cfg.artRadius.set(it) } }
         }
     }

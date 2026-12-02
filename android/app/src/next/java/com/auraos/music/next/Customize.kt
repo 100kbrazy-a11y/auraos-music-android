@@ -90,7 +90,7 @@ object Cfg {
     val startTab = I("cfgStart", -1)           // -1 = the first tab, else a tab id
     // ---- shapes everywhere
     val cardRadius = F("cfgCardR", 22f)        // the rounded cards in Settings and Customize
-    val artShape = I("cfgArtShape", 0)         // album art in lists: rounded · circle · square
+    val artShape = I("cfgArtShape", 3)         // album art in lists: rounded · circle · square · Material You (squircle, like the desktop)
     val artRadius = F("cfgArtR", 9f)
     val dockRadius = F("cfgDockR", 26f)        // the media bar and the tab bar
     val miniArt = I("cfgMiniArt", 0)           // the cover in the media bar: rounded · circle · square
@@ -159,6 +159,7 @@ object PlayerLayout {
 fun artShapeDefault(): androidx.compose.ui.graphics.Shape = when (Cfg.artShape.use()) {
     1 -> CircleShape
     2 -> androidx.compose.ui.graphics.RectangleShape
+    3 -> Squircle
     else -> RoundedCornerShape(Cfg.artRadius.use().dp)
 }
 

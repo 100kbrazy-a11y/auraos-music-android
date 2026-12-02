@@ -912,7 +912,7 @@ private fun NpArtistPage(s: Song, onClose: () -> Unit, go: (Int) -> Unit) {
             Spacer(Modifier.size(44.dp))
         }
         Spacer(Modifier.height(8.dp))
-        Box(Modifier.size(200.dp).shadow(40.dp, CircleShape)) { Art(photo, null, Modifier.fillMaxSize(), CircleShape, Ic.Person, name) }
+        Box(Modifier.size(200.dp)) { Art(photo, null, Modifier.fillMaxSize(), playfulShape(name), Ic.Person, name) }
         T(name, 30.sp, W800, spacing = (-0.5).sp, lines = 2, align = TextAlign.Center, modifier = Modifier.padding(top = 18.dp))
         T("${plural(mine.size, "song")} · ${plural(albums.size, "album")} · ${fmtLong(mine.sumOf { it.durMs })}", 14.sp, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

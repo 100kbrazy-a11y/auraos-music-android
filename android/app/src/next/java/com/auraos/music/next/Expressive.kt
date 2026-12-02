@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -132,4 +135,25 @@ fun playfulShape(name: String): Shape {
     var h = 0; for (c in name) h = (h * 31 + c.code) and 0x7fffffff
     val k = listOf(9 to 0.085f, 7 to 0.11f, 12 to 0.07f, 6 to 0.12f, 4 to 0.16f, 8 to 0.10f)[h % 6]
     return MorphShape(1f, k.first, k.second)
+}
+
+/** the desktop's album cover: a soft square (squircle) */
+val Squircle: Shape = MorphShape(0f)
+
+/** true while a finger is on it; only watches, so taps, long presses and double taps still reach the item */
+@Composable
+fun Modifier.watchHeld(held: MutableState<Boolean>): Modifier = this.pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+        held.value = true
+        do { val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial) } while (ev.changes.any { it.pressed })
+        held.value = false
+    }
+}
+
+/** an album cover the desktop way: a squircle that blooms into a 12-scallop cookie while you press it */
+@Composable
+fun AlbumArt(cover: String, phName: String, modifier: Modifier = Modifier, held: Boolean) {
+    val m by animateFloatAsState(if (held && Prefs.motion.value) 1f else 0f, Motion.spatialSlow(), label = "bloom")
+    Art(cover, null, modifier, MorphShape(m.coerceIn(0f, 1.2f), 12, 0.06f), Ic.Disc, phName)
 }

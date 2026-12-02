@@ -2,6 +2,16 @@
  "format": "Version numbers are MAJOR.MINOR.PATCH (big redesign . new features . fixes). Every update has a name. Newest first. Bump this file to ship an update.",
  "releases": [
   {
+   "version": "2.25.1",
+   "name": "The Shapes Update",
+   "date": "2026-12-02",
+   "notes": [
+    "Album covers use the desktop app's Material You shape: a soft squircle that blooms into a 12-scallop cookie while you press it.",
+    "Artists get their own playful shape (cookie, clover, flower and more, always the same one for each artist) on their page and in the player, like on the desktop.",
+    "The old shapes are still under Settings › Player Layout and Look › Album art › Shape."
+   ]
+  },
+  {
    "version": "2.25.0",
    "name": "The Motion Update",
    "date": "2026-12-02",

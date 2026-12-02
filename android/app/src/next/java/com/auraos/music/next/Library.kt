@@ -208,8 +208,10 @@ fun Tinted(cover: String, content: @Composable () -> Unit) {
 @Composable
 fun Hero(cover: String, phName: String, title: String, by: String?, info: String, round: Boolean = false, onBy: () -> Unit = {}, acts: @Composable RowScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth(0.64f).widthIn(max = 280.dp).shadow(30.dp, if (round) CircleShape else RoundedCornerShape(20.dp))) {
-            Art(cover, null, Modifier.fillMaxWidth(), if (round) CircleShape else RoundedCornerShape(20.dp), if (round) Ic.Person else Ic.Disc, phName)
+        // the desktop's shapes: an artist gets their own playful shape, an album a soft squircle
+        val shp = if (round) playfulShape(title) else Squircle
+        Box(Modifier.fillMaxWidth(0.64f).widthIn(max = 280.dp)) {
+            Art(cover, null, Modifier.fillMaxWidth(), shp, if (round) Ic.Person else Ic.Disc, phName)
         }
         T(title, 24.sp, W800, lines = 2, align = TextAlign.Center, modifier = Modifier.padding(top = 18.dp, bottom = 2.dp))
         if (by != null) T(by, 15.sp, W650, accent, modifier = Modifier.clickable { onBy() })
@@ -418,7 +420,7 @@ fun SearchPage() {
                     androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         items(hitSongs, key = { it.id }) { s ->
                             Column(Modifier.width(150.dp).press(0.96f) { Ctl.play(ctx, hitSongs, hitSongs.indexOf(s), "Search") }) {
-                                Art(s.cover, null, Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), phName = s.album); T(s.title, 14.sp, W700, modifier = Modifier.padding(top = 8.dp)); T(s.artist, 13.sp, color = C.sub)
+                                Art(s.cover, null, Modifier.fillMaxWidth(), Squircle, phName = s.album); T(s.title, 14.sp, W700, modifier = Modifier.padding(top = 8.dp)); T(s.artist, 13.sp, color = C.sub)
                             }
                         }
                     }
