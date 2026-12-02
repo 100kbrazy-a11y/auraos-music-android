@@ -12,6 +12,7 @@
     "When one device doesn't know a song's artist (Unknown Artist) or album, it takes it from the other. Missing covers and artist pictures are shared both ways too.",
     "Hold Play or Shuffle anywhere (albums, EPs, artists, playlists, Favorites) to pick which device plays it: this phone or your paired computer. A song's menu has Play on… too.",
     "Fixed Strata Sphere freezing and closing when you open it with a big library.",
+    "Fixed the player freezing when it opened or when you pressed its play button: the cover's shadow is now a soft glow that works with every shape.",
     "Smoother while music plays: song lists and the app around them no longer redraw several times a second just because the song moved on.",
     "Strata Sphere shows the real album cover of what's playing on your computer.",
     "Lyrics stay in sync across devices: the phone checks how far apart the two clocks are and follows the computer's timeline exactly while the computer plays."

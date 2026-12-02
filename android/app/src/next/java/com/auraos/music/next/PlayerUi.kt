@@ -652,11 +652,11 @@ private fun NpCover(s: Song, hideCover: Boolean, maxSide: Dp, swipeToPages: Bool
         val dens = LocalDensity.current.density
         Box(Modifier.size(side).graphicsLayer { alpha = if (hideCover) 0f else 1f; val k = if (st.playing) 1f else 0.92f; scaleX = k; scaleY = k; rotationY = rot; cameraDistance = 14f * dens }, contentAlignment = Alignment.Center) {
             val plain = swipeToPages && Cfg.coverSwipe.use() == 1
-            if (rot <= 90f && plain) Box(Modifier.fillMaxSize().shadow(50.dp, cs).pointerInput(s.id) { detectTapGestures(onDoubleTap = { if (!Store.isFav(s.id)) Store.toggleFav(s.id); Hap.success(); heart = true }, onTap = { Hap.soft(); flipped = true }) }) { Art(s.cover, null, Modifier.fillMaxSize(), cs, phName = s.album) }
+            if (rot <= 90f && plain) Box(Modifier.fillMaxSize().coverShadow(50.dp, cs).pointerInput(s.id) { detectTapGestures(onDoubleTap = { if (!Store.isFav(s.id)) Store.toggleFav(s.id); Hap.success(); heart = true }, onTap = { Hap.soft(); flipped = true }) }) { Art(s.cover, null, Modifier.fillMaxSize(), cs, phName = s.album) }
             else if (rot <= 90f) SongSwiper(Modifier.fillMaxSize(), 28.dp, onDouble = { if (!Store.isFav(s.id)) Store.toggleFav(s.id); Hap.success(); heart = true },
                 onTap = { Hap.soft(); flipped = true }, curve = true) { x ->
-                Box(Modifier.fillMaxSize().shadow(50.dp, cs)) { Art(x.cover, null, Modifier.fillMaxSize(), cs, phName = x.album) }
-            } else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }.shadow(50.dp, cs).clip(cs).background(Color(0xFF111111))
+                Box(Modifier.fillMaxSize().coverShadow(50.dp, cs)) { Art(x.cover, null, Modifier.fillMaxSize(), cs, phName = x.album) }
+            } else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }.coverShadow(50.dp, cs).clip(cs).background(Color(0xFF111111))
                 .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { Hap.soft(); flipped = false }) { CoverBack(s) }
             if (heartA > 0.01f) Icon(Ic.HeartFill, Modifier.scale(0.6f + heartA * 0.6f).graphicsLayer { alpha = heartA }, 110.dp, Color.White)
         }

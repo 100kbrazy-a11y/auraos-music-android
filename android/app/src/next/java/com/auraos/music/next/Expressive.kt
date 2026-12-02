@@ -13,6 +13,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -162,3 +164,15 @@ fun AlbumArt(cover: String, phName: String, modifier: Modifier = Modifier, held:
     val m by animateFloatAsState(if (held && Prefs.motion.value) 1f else 0f, Motion.spatialSlow(), label = "bloom")
     Art(cover, null, modifier, if (Cfg.artShape.use() == 3) playfulShape(cover.ifEmpty { phName }, 0.8f * m) else artShapeDefault(), Ic.Disc, phName)
 }
+
+/**
+ * A shadow that's safe for any shape. Android's real shadows are computed around the outline every frame, and around
+ * a scalloped, concave outline that stalls the drawing thread (the player stopped responding when it opened or when
+ * play was pressed). Playful shapes get a soft glow drawn behind them instead; plain rounded shapes keep a real shadow.
+ */
+fun Modifier.coverShadow(elevation: Dp, shape: Shape): Modifier =
+    if (shape is MorphShape) this.drawBehind {
+        val r = size.minDimension / 2
+        drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent), center = center.copy(y = center.y + elevation.toPx() * 0.25f), radius = r + elevation.toPx()),
+            radius = r + elevation.toPx(), center = center.copy(y = center.y + elevation.toPx() * 0.25f))
+    } else this.shadow(elevation, shape)
