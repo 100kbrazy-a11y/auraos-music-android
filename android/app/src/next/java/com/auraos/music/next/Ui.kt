@@ -298,7 +298,12 @@ fun Tools(filter: (() -> Unit)? = null, sortTab: Int? = null) {
 @Composable
 fun Btn(text: String, ic: Ic? = null, tonal: Boolean = false, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val a = accent
-    Row(modifier.height(48.dp).alpha(if (enabled) 1f else 0.5f).press { if (enabled) onClick() }.clip(RoundedCornerShape(24.dp)).background(if (tonal) mix(a, 0.26f, C.surface3) else a).padding(horizontal = 22.dp),
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val down by src.collectIsPressedAsState()
+    val r by animateDpAsState(if (down) 12.dp else 24.dp, spring(0.32f, 520f), label = "btnr")   // the corners squeeze in while pressed, then spring back
+    val sc by animateFloatAsState(if (down) 0.96f else 1f, spring(0.3f, 600f), label = "btns")
+    Row(modifier.height(48.dp).alpha(if (enabled) 1f else 0.5f).scale(sc).clip(RoundedCornerShape(r)).background(if (tonal) mix(a, 0.26f, C.surface3) else a)
+        .clickable(src, null, enabled = enabled) { Hap.tap(); onClick() }.padding(horizontal = 22.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         val fg = if (tonal) C.text else C.onAccent
         if (ic != null) { Icon(ic, size = 20.dp, tint = fg); Spacer(Modifier.width(8.dp)) }

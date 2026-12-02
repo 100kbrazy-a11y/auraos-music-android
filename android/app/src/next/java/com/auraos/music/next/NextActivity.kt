@@ -2,6 +2,10 @@
 
 package com.auraos.music.next
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+
+import kotlinx.coroutines.flow.map
+
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -115,7 +119,20 @@ class NextActivity : ComponentActivity() {
         }
         if (i?.action == Intent.ACTION_SEND) { val t = i.getStringExtra(Intent.EXTRA_TEXT) ?: return; Nav.stack.clear(); Nav.open(Page.Search); Yt.link(t) }
     }
-    override fun onStart() { super.onStart(); VizHold.fg = true; VizHold.refresh(NativePlayer.state.value.playing, Prefs.motion.value && !Prefs.saving.value) }
+    private var fsJob: kotlinx.coroutines.Job? = null
+    private fun applyFullscreen(on: Boolean) {
+        val c = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+        if (on) { c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; c.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+        else c.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+    }
+    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) applyFullscreen(Prefs.fullscreen.value) }
+    override fun onStart() {
+        super.onStart()
+        if (fsJob == null) fsJob = androidx.lifecycle.lifecycleScope.launch {
+            launch { Prefs.fullscreen.collect { applyFullscreen(it) } }
+            launch { NativePlayer.state.map { it.id }.distinctUntilChanged().collect { Prefs.curSong.value = it; Prefs.applySpeed() } }   // a remembered song brings its own speed and pitch
+        }
+        VizHold.fg = true; VizHold.refresh(NativePlayer.state.value.playing, Prefs.motion.value && !Prefs.saving.value) }
     override fun onStop() { super.onStop(); VizHold.fg = false; VizHold.refresh(false, false); Ctl.save(); Store.save(true) }
 }
 
@@ -180,6 +197,7 @@ fun BgApp() {
     LaunchedEffect(pager.settledPage, pager.isScrollInProgress) { if (!pager.isScrollInProgress && Nav.tab.value != pager.settledPage) { Nav.tab.value = pager.settledPage; Hap.tick() } }   // only where a swipe lands
     Box(Modifier.fillMaxSize().background(C.bg)) {
         Aurora(motion && !saving)
+        ShapesBg(Modifier.fillMaxSize())
         val leavesOn = Cfg.leaves.use() && motion && !saving
         LeafClockDriver(leavesOn)
         if (leavesOn && Nav.stack.isEmpty()) FallingLeaves()

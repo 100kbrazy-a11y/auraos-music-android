@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -76,14 +77,16 @@ import kotlin.math.roundToInt
 
 /** the spectrum, polled only while something on screen draws it */
 @Composable
-fun rememberLevels(on: Boolean, bars: Int = 48): State<FloatArray> {
+fun rememberLevels(on: Boolean, bars: Int = 48, freeze: Boolean = false): State<FloatArray> {
     val st = remember { mutableStateOf(FloatArray(bars)) }
+    val frozen by rememberUpdatedState(freeze)
     LaunchedEffect(on) {
         if (!on) { st.value = FloatArray(bars); return@LaunchedEffect }
         NativePlayer.viz(true)
         try {
             val prev = FloatArray(bars)
             while (isActive) {
+                if (frozen) { withFrameNanos { }; continue }   // paused: the last picture stays on screen
                 val b = NativePlayer.levels()
                 if (b != null && b.isNotEmpty()) {
                     val n = minOf(b.size, 256); val out = FloatArray(bars)
@@ -570,7 +573,8 @@ fun FullPlayer(s: Song, fade: () -> Float, hideCover: Boolean, onClose: () -> Un
     val land = isLand()
     // Observe: the lyrics page turns into a big visualizer (it is drawn even when the background visualizer is switched off)
     val observe = Cfg.observe.use() && NpState.page.intValue == 0 && !land
-    val levels by rememberLevels(live && st.playing && (bgStyle == 0 || vizStyle != 4 || observe), vizBars)
+    val keepViz by Prefs.vizPaused.collectAsState()
+    val levels by rememberLevels(live && (st.playing || keepViz) && (bgStyle == 0 || vizStyle != 4 || observe), vizBars, freeze = !st.playing)
     val ctxD = LocalContext.current
     // the cover's colours are there from the very first frame (worked out ahead of time; if not, off the main thread), so the player
     // fades in already coloured instead of black
@@ -701,7 +705,7 @@ private fun NpSeek(inline: Boolean) {
             .pointerInput(st.dur) {
                 detectHorizontalDragGestures(onDragStart = { o -> drag = (o.x / sw).coerceIn(0f, 1f); Hap.press() }, onDragEnd = { drag?.let { NativePlayer.seek((it * st.dur).toLong()) }; drag = null; Hap.soft() }, onDragCancel = { drag = null }) { c, d -> c.consume(); val before = ((drag ?: 0f) * 10).toInt(); drag = ((drag ?: 0f) + d / sw).coerceIn(0f, 1f); if ((drag!! * 10).toInt() != before) Hap.tick() }
             }, contentAlignment = Alignment.Center) {
-            Box(Modifier.fillMaxWidth().height(thick.dp).graphicsLayer { scaleY = th }.clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.2f))) { Box(Modifier.fillMaxHeight().fillMaxWidth(shown).clip(RoundedCornerShape(3.dp)).background(Color.White)) }
+            WavyTrack(shown, st.playing && drag == null, accent, Color.White.copy(alpha = 0.2f), (thick * th).dp.coerceAtLeast(4.dp), Modifier.fillMaxWidth().height(24.dp))
         }
     }
     val left = fmt((shown * st.dur).toLong()); val right = "-" + fmt(st.dur - (shown * st.dur).toLong())
@@ -731,10 +735,15 @@ private fun NpControls(playSize: Dp, modifier: Modifier) {
         val pps by animateFloatAsState(if (pressed) 0.9f else 1f, tween(200, easing = Spring), label = "pp")
         val bg = if (style == 1) a else if (style == 2) Color.Transparent else Color.White
         val fg = if (style == 1) C.onAccent else if (style == 2) Color.White else Color(0xFF111111)
-        val shp = btnShapeOf(Cfg.btnShape.use(), playSize)
-        Box(Modifier.size(playSize).scale(pps).then(if (style == 2) Modifier else Modifier.shadow(30.dp, shp, ambientColor = a, spotColor = a)).clip(shp).background(bg)
-            .then(if (style == 2) Modifier.border(2.5.dp, Color.White, shp) else Modifier).clickable(ppSrc, null) { Hap.press(); NativePlayer.toggle() }, contentAlignment = Alignment.Center) {
-            Icon(if (st.playing) Ic.Pause else Ic.Play, size = playSize * 0.45f, tint = fg)
+        // like the desktop: a soft square while paused that blooms into a slowly turning cookie while it plays
+        val morph by rememberMorph(st.playing); val spin by rememberSpin(st.playing)
+        val shp = MorphShape(morph.coerceIn(0f, 1.2f))
+        Box(Modifier.size(playSize).scale(pps), contentAlignment = Alignment.Center) {
+            Box(Modifier.matchParentSize().graphicsLayer { rotationZ = spin }.then(if (style == 2) Modifier else Modifier.shadow(30.dp, shp, ambientColor = a, spotColor = a)).clip(shp).background(bg)
+                .then(if (style == 2) Modifier.border(2.5.dp, Color.White, shp) else Modifier))
+            Box(Modifier.matchParentSize().clip(CircleShape).clickable(ppSrc, null) { Hap.press(); NativePlayer.toggle() }, contentAlignment = Alignment.Center) {
+                Icon(if (st.playing) Ic.Pause else Ic.Play, size = playSize * 0.45f, tint = fg)
+            }
         }
         IB(Ic.Next, size = 28.dp) { NativePlayer.next() }
         IB(if (rep == 2) Ic.RepeatOne else Ic.Repeat, if (rep > 0) a else Color.White.copy(alpha = 0.55f), 22.dp) { Ctl.cycleRepeat() }
@@ -774,9 +783,26 @@ private fun mixF(a: Float, b: Float, k: Float) = a + (b - a) * k
  * media bar is pulled up; this is its copy, shrunk to three buttons, in the same glass look. Once the player is fully open it slides up
  * into the place the dock was, and it rides along with the pages while you swipe them.
  */
+/** the compact version of the page bar: three dots, and you swipe the player to change page */
+@Composable
+private fun NpDots(pager: androidx.compose.foundation.pager.PagerState, go: (Int) -> Unit, modifier: Modifier) {
+    val a = accent
+    var open by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { snapshotFlow { Morph.f.value >= 0.985f && !Morph.carrying && !Morph.closing }.collect { open = it } }
+    val vis by animateFloatAsState(if (open) 1f else 0f, tween(220), label = "dots")
+    Row(modifier.graphicsLayer { alpha = vis }.height(28.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        repeat(3) { i ->
+            val on = pager.currentPage == i
+            val w by animateDpAsState(if (on) 24.dp else 8.dp, spring(0.6f, 380f), label = "dw$i")
+            Box(Modifier.height(8.dp).width(w).clip(RoundedCornerShape(50)).background(if (on) a else Color.White.copy(alpha = 0.32f)).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { Hap.tick(); go(i) })
+        }
+    }
+}
+
 @Composable
 private fun NpTabPill(pager: androidx.compose.foundation.pager.PagerState, go: (Int) -> Unit, modifier: Modifier) {
     val a = accent
+    if (Prefs.compactTabs.collectAsState().value) { NpDots(pager, go, modifier); return }
     val d = LocalDensity.current
     val observe = Cfg.observe.use()
     val cellDp = 96.dp; val hDp = 62.dp; val pad = 4.dp; val bubbleH = 52.dp
@@ -987,10 +1013,13 @@ fun NpSheet(s: Song) {
 object NpState { val open = mutableStateOf(false); /** which of the player's three pages is showing (0 lyrics / observe, 1 current song, 2 artist) */ val page = mutableIntStateOf(1) }
 object Sleep { val endOfSong = kotlinx.coroutines.flow.MutableStateFlow(false) }
 
-/** playback speed: a slider that snaps every 0.05 (so 1.10× works), the usual speeds as chips, and whether the pitch moves with it */
+/** playback speed: a slider that snaps every 0.05 (so 1.10× works), the usual speeds as chips, the pitch (its own slider, greyed while it follows the speed) and whether this song keeps its own */
 @Composable
 fun SpeedSheet() {
-    val sp by Prefs.speed.collectAsState(); val follow by Prefs.speedPitch.collectAsState()
+    val songs by Prefs.songSpd.collectAsState(); val cur by Prefs.curSong.collectAsState()
+    val gSp by Prefs.speed.collectAsState(); val gFollow by Prefs.speedPitch.collectAsState(); val gSemis by Prefs.pitchSemis.collectAsState()
+    val mine = songs[cur]
+    val sp = mine?.speed ?: gSp; val follow = mine?.follow ?: gFollow; val semis = mine?.semis ?: gSemis
     val a = accent
     SheetScroll {
         Row(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1008,7 +1037,16 @@ fun SpeedSheet() {
         FlowRow(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { v -> Chip(if (v == 1f || v == 2f) "${v.toInt()}×" else "$v×", kotlin.math.abs(sp - v) < 0.001f) { Prefs.setSpeed(v) } }
         }
-        SwitchItem(Ic.Speed, "Pitch follows speed", "Faster sounds higher and slower sounds lower, like a record. Off keeps the voice where it was.", follow) { Prefs.setSpeedPitch(it) }
+        SwitchItem(Ic.Speed, "Pitch follows speed", "Faster sounds higher and slower sounds lower, like a record. Turn it off to set the pitch yourself.", follow) { Prefs.setSpeedPitch(it) }
+        // the pitch: greyed out and untouchable while it follows the speed
+        Column(Modifier.padding(horizontal = 24.dp, vertical = 6.dp).alpha(if (follow) 0.38f else 1f)
+            .then(if (follow) Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } } else Modifier)) {
+            Row { Column(Modifier.weight(1f)) { T("Pitch", 15.sp, W650); T(if (follow) "Follows the speed" else "Higher or lower without changing the speed", 13.sp, color = C.sub, lines = 2) }
+                T(if (follow) "—" else (if (semis > 0) "+" else "") + (if (semis % 1f == 0f) "${semis.toInt()}" else "%.1f".format(semis)) + " st", 15.sp, W700, a) }
+            Slide(semis, -12f..12f, 0.5f) { Prefs.setPitch(it) }
+            Row { Chip("Reset", !follow && semis == 0f) { Prefs.setPitch(0f) } }
+        }
+        SwitchItem(Ic.Note, "Remember for this song", "Every time this song plays it uses this speed and pitch. Other songs keep the usual one.", mine != null) { Prefs.rememberSong(it) }
     }
 }
 

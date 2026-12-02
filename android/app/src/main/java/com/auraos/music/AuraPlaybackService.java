@@ -54,11 +54,17 @@ public class AuraPlaybackService extends MediaSessionService {
     /** the speed you chose in the player (1 = normal), and whether the pitch follows it (like a record) or stays put */
     volatile float userSpeed = 1f;
     volatile boolean pitchFollows = true;
-    PlaybackParameters userParams() { return new PlaybackParameters(userSpeed, pitchFollows ? userSpeed : 1f); }
+    /** the pitch you chose (a ratio, 1 = untouched) when it doesn't follow the speed */
+    volatile float userPitch = 1f;
+    /** how far into a song Previous (also the headphones' button) restarts it instead of going back a song, in ms */
+    static volatile long prevMs = 3000;
+    PlaybackParameters userParams() { return new PlaybackParameters(userSpeed, pitchFollows ? userSpeed : userPitch); }
     private boolean isUserParams(ExoPlayer p) { PlaybackParameters q = p.getPlaybackParameters(), u = userParams(); return q.speed == u.speed && q.pitch == u.pitch; }
-    void setUserSpeed(float speed, boolean follow) {
+    void setUserSpeed(float speed, boolean follow) { setUserSpeed(speed, follow, 1f); }
+    void setUserSpeed(float speed, boolean follow, float pitch) {
         userSpeed = Math.max(0.25f, Math.min(4f, speed));
         pitchFollows = follow;
+        userPitch = Math.max(0.25f, Math.min(4f, pitch));
         resetMatch();                                   // (a beat match assumes normal speed: drop it, then every player gets the chosen speed)
         for (ExoPlayer p : players) if (p != null && !isUserParams(p)) p.setPlaybackParameters(userParams());
         emitState();
@@ -83,7 +89,14 @@ public class AuraPlaybackService extends MediaSessionService {
         players[0].setAudioAttributes(attrs, true);
         Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        session = new MediaSession.Builder(this, players[0]).setId("auraos-music").setSessionActivity(pi).build();
+        session = new MediaSession.Builder(this, players[0]).setId("auraos-music").setSessionActivity(pi)
+            .setCallback(new MediaSession.Callback() {
+                // the notification's and the headphones' Previous: restart the song when it has played longer than the chosen time
+                @Override public int onPlayerCommandRequest(@NonNull MediaSession sess, @NonNull MediaSession.ControllerInfo ctl, int cmd) {
+                    if (cmd == Player.COMMAND_SEEK_TO_PREVIOUS) { previous(); return androidx.media3.session.SessionResult.RESULT_ERROR_NOT_SUPPORTED; }
+                    return androidx.media3.session.SessionResult.RESULT_SUCCESS;
+                }
+            }).build();
         instance = this;
     }
 
@@ -120,6 +133,13 @@ public class AuraPlaybackService extends MediaSessionService {
     }
 
     ExoPlayer active() { return players[cur]; }
+
+    /** Previous: back to the start when the song has played past [prevMs], otherwise the song before it */
+    void previous() {
+        JSObject st = state();
+        long pos = st.optLong("pos"); int idx = st.optInt("index", 0);
+        if (pos > prevMs || idx <= 0) seek(0); else skipTo(idx - 1, 0, true);
+    }
 
     @Nullable
     @Override

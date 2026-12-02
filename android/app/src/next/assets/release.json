@@ -2,6 +2,19 @@
  "format": "Version numbers are MAJOR.MINOR.PATCH (big redesign . new features . fixes). Every update has a name. Newest first. Bump this file to ship an update.",
  "releases": [
   {
+   "version": "2.24.0",
+   "name": "The Pitch Update",
+   "date": "2026-12-02",
+   "notes": [
+    "Speed menu: set the pitch yourself (greyed out while Pitch follows speed is on), and Remember for this song makes a song always play at its own speed and pitch.",
+    "Fullscreen mode (Settings › Appearance): hides the status and navigation bars. Swipe from the edge to bring them back for a moment.",
+    "Three dots instead of the Lyrics / Current Song / Artist bar (Settings › Player Layout), for more room. Swipe the player to change page.",
+    "Rewind or skip back (Settings › Playback): choose how long a song can play before Previous, the notification button or a triple tap on your headphones restarts it instead of going to the last song.",
+    "The visualizer can stay on screen when you pause (Settings › Visualizer & Lyrics).",
+    "A new look that matches Strata Music on the desktop: the play button blooms from a soft square into a turning cookie while it plays, a wavy progress bar, drifting shapes behind the pages, and buttons that squeeze in when you press them."
+   ]
+  },
+  {
    "version": "2.23.1",
    "name": "The Connection Fix",
    "date": "2026-12-02",

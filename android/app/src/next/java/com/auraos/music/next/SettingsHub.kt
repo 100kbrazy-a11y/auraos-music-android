@@ -316,6 +316,8 @@ private fun playerBlocks(): List<@Composable () -> Unit> = listOf(
             SSwitch(SG.Lyrics, "Show Title and Artist", "The song's name under the cover", 1 !in hidden) { PlayerLayout.show(1, it) }; Div()
             SSwitch(SG.Viz, "Show Seek Bar", "Show the progress bar", 2 !in hidden) { PlayerLayout.show(2, it) }; Div()
             SSwitch(SG.Layout, "Show Extra Buttons", "Lyrics, equalizer, queue and sleep timer", 4 !in hidden) { PlayerLayout.show(4, it) }; Div()
+            val dots by Prefs.compactTabs.collectAsState()
+            SSwitch(SG.Layout, "Three dots instead of the page bar", "Replaces the Lyrics, Current Song and Artist bar with three dots. Swipe the player to change page, for more room", dots) { Prefs.setCompactTabs(it) }; Div()
             SSwitch(SG.Info, "Heart button", "Next to the title", Cfg.btnHeart)
         }
     },
@@ -408,6 +410,8 @@ private fun vizLyricsBlocks(): List<@Composable () -> Unit> = listOf(
                 SPick(SG.Customize, "Style", listOf("Bars", "Mirror", "Wave", "Dots"), Cfg.vizStyle.use().coerceIn(0, 3)) { Cfg.vizStyle.set(it); Cfg.vizLast.set(it) }; Div()
                 SPick(SG.Colour, "Color", listOf("Accent", "Cover colours", "Rainbow", "White"), Cfg.vizColor.use()) { Cfg.vizColor.set(it) }
                 VizPreview()
+                val vp by Prefs.vizPaused.collectAsState()
+                SSwitch(SG.Viz, "Keep it showing when paused", "The visualizer stays on screen, frozen, instead of hiding when the music is paused", vp) { Prefs.setVizPaused(it) }
                 val op = Cfg.vizOpacity.use(); val hh = Cfg.vizHeight.use(); val nb = Cfg.vizBars.use()
                 SSlider("Strength", "How bold it is", "${(op * 100).toInt()}%", op, 0.1f..1f, 0.05f) { Cfg.vizOpacity.set(it) }
                 SSlider("Height", "How much of the screen it fills", "${(hh * 100).toInt()}%", hh, 0.2f..1f, 0.05f) { Cfg.vizHeight.set(it) }
@@ -452,7 +456,9 @@ private fun appearanceBlocks(): List<@Composable () -> Unit> = listOf(
         // Language comes first: every language is written in itself, so anyone can find theirs
         Group(null) {
             val cur = Lang.code
-            SPick(SG.Language, "Language", Lang.LANGS.map { it.name }, Lang.LANGS.indexOfFirst { it.code == cur }.coerceAtLeast(0), sub = "Choose a language") { Prefs.setLanguage(Lang.LANGS[it].code) }
+            SPick(SG.Language, "Language", Lang.LANGS.map { it.name }, Lang.LANGS.indexOfFirst { it.code == cur }.coerceAtLeast(0), sub = "Choose a language") { Prefs.setLanguage(Lang.LANGS[it].code) }; Div()
+            val fs by Prefs.fullscreen.collectAsState()
+            SSwitch(SG.Layout, "Fullscreen mode", "Hides the status bar and navigation bar. Swipe down from the top (or up from the bottom) to bring them back for a moment", fs) { Prefs.setFullscreen(it) }
         }
     },
     {
@@ -572,6 +578,9 @@ private fun playbackBlocks(): List<@Composable () -> Unit> = listOf({
     val fade by Prefs.crossfade.collectAsState(); val match by Prefs.beatMatch.collectAsState(); val eqName by Prefs.eqName.collectAsState()
     Group(null) {
         SSlider("Crossfade", "Blend the end of each song into the next", if (fade < 0.5f) "Off" else "%.0f s".format(fade), fade, 0f..12f, 1f) { Prefs.setFade(it) }
+        val rw by Prefs.rewindSecs.collectAsState()
+        SSlider("Rewind or skip back", "How long a song can play before Previous (and the back button or a triple tap on your headphones) restarts it instead of going to the song before", if (rw == 0) "Always go back" else "$rw s", rw.toFloat(), 0f..15f, 1f) { Prefs.setRewind(it.toInt()) }
+        Div()
         SSwitch(SG.Playback, "Match Beats", "Line the beats up while crossfading", match) { Prefs.setMatch(it) }; Div()
         SRow(SG.Viz, "Equalizer", value = eqName, chevron = true, onClick = { Dialogs.sheet { EqSheet() } })
     }

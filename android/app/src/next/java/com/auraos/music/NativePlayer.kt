@@ -70,7 +70,7 @@ object NativePlayer {
             AuraPlaybackService.item(ctx.applicationContext, o)
         }
         s.crossfade = fadeSecs; s.beatMatch = fadeMatch
-        s.setUserSpeed(spd, spdPitch)
+        s.setUserSpeed(spd, spdPitch, spdRatio)
         s.setQueue(list, index, posMs, play, false)
     }
 
@@ -86,7 +86,7 @@ object NativePlayer {
     fun prev() {
         val s = AuraPlaybackService.instance ?: return
         val st = state.value
-        if (st.pos > 3000 || st.index <= 0) s.seek(0) else s.skipTo(st.index - 1, 0, true)
+        if (st.pos > AuraPlaybackService.prevMs || st.index <= 0) s.seek(0) else s.skipTo(st.index - 1, 0, true)
     }
     fun seek(ms: Long) { AuraPlaybackService.instance?.seek(ms) }
     /** 0 = off, 1 = all, 2 = one */
@@ -96,7 +96,14 @@ object NativePlayer {
     private var spd = 1f
     private var spdPitch = true
     /** playback speed (1 = normal); [pitch] true = the pitch moves with the speed, false = it stays where it was */
-    fun speed(v: Float, pitch: Boolean) { spd = v; spdPitch = pitch; AuraPlaybackService.instance?.setUserSpeed(v, pitch) }
+    private var spdRatio = 1f
+    /** [semis] = the pitch in semitones (-12..12) when it doesn't follow the speed */
+    fun speed(v: Float, pitch: Boolean, semis: Float = 0f) {
+        spd = v; spdPitch = pitch; spdRatio = Math.pow(2.0, semis / 12.0).toFloat()
+        AuraPlaybackService.instance?.setUserSpeed(v, pitch, spdRatio)
+    }
+    /** seconds into a song before Previous restarts it instead of going back (0 = always go back) */
+    fun rewindAfter(secs: Int) { AuraPlaybackService.prevMs = secs * 1000L }
     private var fadeSecs = 0f
     private var fadeMatch = true
     fun crossfade(secs: Float, match: Boolean) { fadeSecs = secs; fadeMatch = match; AuraPlaybackService.instance?.let { it.crossfade = secs; it.beatMatch = match } }
@@ -125,7 +132,7 @@ object NativePlayer {
         start(ctx)
         val s = service() ?: return
         s.crossfade = fadeSecs; s.beatMatch = fadeMatch
-        s.setUserSpeed(spd, spdPitch)
+        s.setUserSpeed(spd, spdPitch, spdRatio)
         s.setQueue(items.map { AuraPlaybackService.item(ctx.applicationContext, it) }, index, posMs, play, keep)
     }
     /** where the song really is (the player counts from the cut start) */
