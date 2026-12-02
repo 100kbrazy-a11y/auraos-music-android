@@ -40,11 +40,22 @@ go player 4; shot 08-player
 go npmenu; shot 09-npmenu
 go lyrics 5; shot 16-lyrics
 go queue; shot 17-queue
+go player 3; go toggle 3; shot 18-paused; go toggle 3; adb shell input keyevent 85; sleep 2; adb shell input keyevent 85; sleep 2
+go prev 2; adb shell input keyevent 88; sleep 2; shot 19-playing
+go speed 3; shot 20-speed
+go set:pitch 2; go speed 3; shot 21-pitch
+go set:dots 1; go player 4; shot 22-dots; go set:dots 1
+go set:vizpause 1; go player 2; go toggle 3; shot 23-vizpaused; go toggle 2; go set:vizpause 1
+go set:full 1; go tab:0 3; shot 24-fullscreen; go set:full 1
+go section:sphere 6; shot 25-sphere
+go section:playback 3; shot 26-playback
+go section:colors 3; shot 27-colors
+pidof_app=$(adb shell pidof $P); echo "APP PID after tests: ${pidof_app:-DEAD}"
 adb shell am force-stop $P; sleep 2
 adb shell am start -n $P/com.auraos.music.next.NextActivity --ez liquid true; sleep 20
 shot 12-liquid; adb shell input tap 540 1300; sleep 5; shot 13-liquid2
 adb get-state || echo "EMULATOR GONE after liquid glass"
-echo '==LOG=='; grep -E 'FATAL|AndroidRuntime|Strata|lowmemorykiller|ANR|OutOfMemory' live.txt | head -60; echo '==ENDLOG=='
+echo '==LOG=='; grep -A40 'FATAL EXCEPTION' live.txt | head -120; grep -E 'AndroidRuntime|Strata|OutOfMemory' live.txt | grep -v BLAST | head -40; echo '==ENDLOG=='
 for f in [0-9]*.png; do
   [ -s "$f" ] || continue
   python3 -c "from PIL import Image; import sys; i=Image.open(sys.argv[1]).convert('RGB'); i=i.resize((360, int(i.height*360/i.width))); i.save(sys.argv[2], quality=70)" "$f" "${f%.png}.jpg"

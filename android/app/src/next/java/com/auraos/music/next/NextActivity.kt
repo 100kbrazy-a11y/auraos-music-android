@@ -170,8 +170,13 @@ fun Themed(content: @Composable () -> Unit) {
         // the whole app takes the playing song's cover colour (like --accent)
         val follow by Prefs.coverAccent.collectAsState(); val fixed by Prefs.accent.collectAsState()
         val fromCover = remember(cur?.cover) { cur?.cover?.takeIf { it.isNotEmpty() }?.let { Accents.of(Store.coverFile(it)) } }
-        val target = if (follow) fromCover ?: C.defAccent else androidx.compose.ui.graphics.Color(fixed)
+        val wall by Prefs.wallAccent.collectAsState()
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        // Material You: the colour Android picked from the wallpaper (Android 12+)
+        val wallColor = remember(wall) { if (wall && android.os.Build.VERSION.SDK_INT >= 31) runCatching { androidx.compose.ui.graphics.Color(ctx.getColor(android.R.color.system_accent1_200)) }.getOrNull() else null }
+        val target = if (follow) fromCover ?: wallColor ?: C.defAccent else wallColor ?: androidx.compose.ui.graphics.Color(fixed)
         val acc by animateColorAsState(target, tween(600), label = "acc")
+        SideEffect { C.seed = acc }
         // the cover's two background colours are worked out now, in the background, so the player never stops to do it when it opens
         LaunchedEffect(cur?.id) { cur?.let { ForcedAligner.prioritize(it) } }
         LaunchedEffect(cur?.cover) { cur?.cover?.takeIf { it.isNotEmpty() }?.let { c -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Accents.pal(Store.coverFile(c)) } } }

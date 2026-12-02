@@ -515,8 +515,10 @@ private fun buttonsBlocks(): List<@Composable () -> Unit> = listOf(
 private fun colorBlocks(): List<@Composable () -> Unit> = listOf({
     Group("Accent") {
         val follow by Prefs.coverAccent.collectAsState(); val cur by Prefs.accent.collectAsState()
-        SSwitch(SG.Cover, "Follow the cover", "The whole app takes the playing song's colour", follow) { Prefs.setCoverAccent(it) }
-        if (!follow) {
+        val wall by Prefs.wallAccent.collectAsState()
+        SSwitch(SG.Cover, "Follow the cover", "The whole app takes the playing song's colour", follow) { Prefs.setCoverAccent(it) }; Div()
+        SSwitch(SG.Colour, "Wallpaper colours", if (follow) "Material You: your wallpaper's colour when nothing is playing" else "Material You: the app takes your wallpaper's colour", wall) { Prefs.setWallAccent(it) }
+        if (!follow && !wall) {
             FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Prefs.ACCENTS.forEach { c ->
                     Box(Modifier.size(40.dp).clip(CircleShape).background(Color(c)).then(if (c == cur) Modifier.border(3.dp, Color.White, CircleShape) else Modifier).clickable { Hap.tick(); Prefs.setAccent(c) })

@@ -2,6 +2,8 @@ package com.auraos.music.next
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
@@ -15,10 +17,27 @@ import kotlin.math.pow
 
 /** The WebView app's design tokens (style.css :root), one to one. */
 object C {
-    val bg = Color(0xFF0B0B0E); val surface = Color(0xFF151519); val surface2 = Color(0xFF1E1E24); val surface3 = Color(0xFF29292F)
-    val line = Color.White.copy(alpha = 0.08f); val text = Color(0xFFF4F4F6); val sub = Color(0xFFA3A3AD); val faint = Color(0xFF6D6D77)
+    /**
+     * Material You: every surface is a dark tone of the accent's own hue (like a Material 3 dark scheme built from a seed),
+     * so the whole app is tinted by the colour in use, not grey. [seed] follows the accent as it changes.
+     */
+    var seed by androidx.compose.runtime.mutableStateOf(Color.hsl(345f, 0.90f, 0.72f))
+    private fun hue(): Float { val h = FloatArray(3); android.graphics.Color.colorToHSV(seed.toArgbCompat(), h); return h[0] }
+    private fun tone(l: Float, s: Float = 0.16f) = Color.hsl(hue(), s, l)
+    val bg get() = tone(0.055f, 0.14f)
+    val surface get() = tone(0.095f)        // surfaceContainer
+    val surface2 get() = tone(0.135f)       // surfaceContainerHigh
+    val surface3 get() = tone(0.185f, 0.18f) // surfaceContainerHighest
+    val line = Color.White.copy(alpha = 0.08f)
+    val text get() = tone(0.95f, 0.30f)
+    val sub get() = tone(0.72f, 0.12f)
+    val faint get() = tone(0.48f, 0.08f)
     val defAccent = Color.hsl(345f, 0.90f, 0.72f); val onAccent = Color(0xFF1A0B10); val danger = Color(0xFFFF8A80)
+    /** primaryContainer / onPrimaryContainer for the accent in use */
+    val container get() = Color.hsl(hue(), 0.45f, 0.26f)
+    val onContainer get() = Color.hsl(hue(), 0.85f, 0.88f)
 }
+private fun Color.toArgbCompat(): Int = android.graphics.Color.argb((alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt())
 val W550 = FontWeight(550); val W600 = FontWeight(600); val W650 = FontWeight(650); val W700 = FontWeight.Bold; val W750 = FontWeight(750); val W800 = FontWeight.ExtraBold
 
 /** CSS color-mix(in srgb, a p%, b) */

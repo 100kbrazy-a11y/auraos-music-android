@@ -112,7 +112,9 @@ fun WavyTrack(frac: Float, playing: Boolean, color: Color, track: Color, thickne
     val phase by t.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "phase")
     Canvas(modifier) {
         val th = thickness.toPx(); val cy = size.height / 2; val gap = 8.dp.toPx()
-        val hx = (frac * size.width).coerceIn(th / 2, size.width - th / 2)
+        if (size.width < th * 2 || size.height <= 0f) return@Canvas      // (while the player is still opening it can be 0 wide)
+        val f = if (frac.isNaN()) 0f else frac.coerceIn(0f, 1f)
+        val hx = (f * size.width).coerceIn(th / 2, size.width - th / 2)
         val stroke = Stroke(th, cap = StrokeCap.Round)
         if (hx + gap < size.width - th / 2) drawLine(track, Offset(hx + gap, cy), Offset(size.width - th / 2, cy), th, StrokeCap.Round)
         if (hx - gap > th / 2) {

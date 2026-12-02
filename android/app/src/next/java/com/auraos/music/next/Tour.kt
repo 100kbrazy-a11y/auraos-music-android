@@ -22,6 +22,13 @@ object Tour {
             "songmenu" -> songs.firstOrNull { it.title == v }?.let { s -> Dialogs.sheet { SongSheet(s) } }
             "play" -> songs.firstOrNull { it.title == v }?.let { s -> Ctl.play(ctx, byTitle, byTitle.indexOf(s), "Songs", false) }
             "player" -> NpState.open.value = true
+            "speed" -> { NpState.open.value = true; Dialogs.sheet { SpeedSheet() } }
+            "toggle" -> com.auraos.music.NativePlayer.toggle()
+            "prev" -> com.auraos.music.NativePlayer.prev()
+            "set" -> when (v) {   // settings the tests flip
+                "dots" -> Prefs.setCompactTabs(!Prefs.compactTabs.value); "full" -> Prefs.setFullscreen(!Prefs.fullscreen.value)
+                "vizpause" -> Prefs.setVizPaused(!Prefs.vizPaused.value); "pitch" -> { Prefs.setSpeedPitch(false); Prefs.setPitch(3f); Prefs.rememberSong(true) }
+            }
             "lyrics" -> { Prefs.setNpLyrics(true); NpState.open.value = true }
             "queue" -> { NpState.open.value = true; Dialogs.sheet { QueueSheet() } }
             "npmenu" -> { NpState.open.value = true; Ctl.queue.value.getOrNull(com.auraos.music.NativePlayer.state.value.index)?.let { s -> Dialogs.sheet { NpSheet(s) } } }

@@ -30,6 +30,8 @@ object Prefs {
 
     val accent = MutableStateFlow(ACCENTS[0])
     val coverAccent = MutableStateFlow(true)
+    /** Material You: take the accent from the wallpaper (Android 12+) */
+    val wallAccent = MutableStateFlow(true)
     val crossfade = MutableStateFlow(0f)
     /** playback speed from the player's speed sheet (0.5 to 2, steps of 0.05) and whether the pitch follows it */
     val speed = MutableStateFlow(1f)
@@ -81,7 +83,7 @@ object Prefs {
     fun setLanguage(code: String) { put("language", code); Lang.set(code) }
     fun reload() {
         Lang.set(s.optString("language", ""))
-        accent.value = s.optInt("accent", ACCENTS[0]); coverAccent.value = s.optBoolean("coverAccent", true)
+        accent.value = s.optInt("accent", ACCENTS[0]); coverAccent.value = s.optBoolean("coverAccent", true); wallAccent.value = s.optBoolean("wallAccent", true)
         crossfade.value = s.optDouble("crossfade", 0.0).toFloat().coerceIn(0f, 12f)
         speed.value = s.optDouble("playSpeed", 1.0).toFloat().coerceIn(0.5f, 2f); speedPitch.value = s.optBoolean("playSpeedPitch", true)
         pitchSemis.value = s.optDouble("playPitch", 0.0).toFloat().coerceIn(-12f, 12f)
@@ -110,6 +112,7 @@ object Prefs {
     private fun put(k: String, v: Any) { s.put(k, v); Store.save() }
 
     fun setAccent(v: Int) { accent.value = v; put("accent", v) }
+    fun setWallAccent(v: Boolean) { wallAccent.value = v; put("wallAccent", v) }
     fun setCoverAccent(v: Boolean) { coverAccent.value = v; put("coverAccent", v) }
     fun setFade(v: Float) { crossfade.value = v; put("crossfade", Math.round(v * 2) / 2.0); applyAudio() }
     // speed and pitch: for a song that's remembered they change that song's own entry, otherwise the one for every song

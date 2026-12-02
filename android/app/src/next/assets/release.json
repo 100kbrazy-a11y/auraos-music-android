@@ -2,6 +2,15 @@
  "format": "Version numbers are MAJOR.MINOR.PATCH (big redesign . new features . fixes). Every update has a name. Newest first. Bump this file to ship an update.",
  "releases": [
   {
+   "version": "2.24.1",
+   "name": "The Material You Fix",
+   "date": "2026-12-02",
+   "notes": [
+    "Material You colours: every background, card and sheet is now a dark tone of your accent colour instead of grey, and the app can take its colour from your wallpaper (Settings › Colors › Wallpaper colours, on by default).",
+    "Fixed crashes when pressing play and when opening Strata Sphere."
+   ]
+  },
+  {
    "version": "2.24.0",
    "name": "The Pitch Update",
    "date": "2026-12-02",
