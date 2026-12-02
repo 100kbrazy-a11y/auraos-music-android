@@ -47,12 +47,14 @@ object Sphere {
     val transfers = MutableStateFlow<Map<String, Float>>(emptyMap())
     val busy = MutableStateFlow("")
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // a network hiccup must never take the app down: anything unexpected in a background job is logged and dropped
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + kotlinx.coroutines.CoroutineExceptionHandler { _, e -> android.util.Log.w("Sphere", "background job failed", e) })
     private var poller: Job? = null
     private var host: String = ""
     private val pending = java.util.concurrent.ConcurrentHashMap<String, Job>()
 
-    fun load() {
+    fun load() = try { loadSaved() } catch (e: Throwable) { android.util.Log.w("Sphere", "couldn't load the saved computer", e) }
+    private fun loadSaved() {
         val j = Store.settings().optJSONObject("sphere") ?: return
         val hosts = j.optJSONArray("hosts")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
         if (j.optString("key").isNotEmpty()) computer.value = Computer(j.optString("id"), j.optString("name"), hosts, j.optInt("port", 8737), j.optString("key"))
@@ -82,7 +84,8 @@ object Sphere {
     }
 
     /** a request to the paired computer, trying the address that worked last, the others, then the beacon */
-    private fun req(path: String, method: String = "GET", body: JSONObject? = null, timeout: Int = 6000): Res? {
+    private fun req(path: String, method: String = "GET", body: JSONObject? = null, timeout: Int = 6000): Res? = try { reqUnsafe(path, method, body, timeout) } catch (e: Throwable) { online.value = false; null }
+    private fun reqUnsafe(path: String, method: String, body: JSONObject?, timeout: Int): Res? {
         val c = computer.value ?: return null
         val bytes = body?.toString()?.toByteArray()
         val tries = (listOf(host) + c.hosts).filter { it.isNotEmpty() }.distinct()
@@ -106,7 +109,8 @@ object Sphere {
     }
 
     /** waits for a computer's "I'm here" on UDP 8738; with [id] only that one. Returns its address */
-    private fun listen(id: String?, ms: Int): String? {
+    private fun listen(id: String?, ms: Int): String? = try { listenUnsafe(id, ms) } catch (e: Throwable) { null }
+    private fun listenUnsafe(id: String?, ms: Int): String? {
         val wifi = Store.app.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         val lock = wifi?.createMulticastLock("strata-sphere")?.apply { setReferenceCounted(false); try { acquire() } catch (_: Exception) { } }
         try {

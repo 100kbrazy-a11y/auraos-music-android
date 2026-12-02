@@ -40,7 +40,7 @@ object Prefs {
     val eqName = MutableStateFlow("Flat")
     val eqCustom = MutableStateFlow(List(10) { 0f })
     val motion = MutableStateFlow(true)
-    val liquid = MutableStateFlow(true)
+    val liquid = MutableStateFlow(false)   // no more glass: kept only so old code paths stay off
     // the glass (Settings › Look & Feel › Glass): thickness of the rim (dp), how much it bends, colour split, frost, opacity, tilt shine
     val glassThick = MutableStateFlow(24f); val glassBend = MutableStateFlow(0.6f); val glassSplit = MutableStateFlow(0.16f)
     val glassFrost = MutableStateFlow(0.25f); val glassOpacity = MutableStateFlow(0.5f); val glassShine = MutableStateFlow(true)
@@ -77,7 +77,7 @@ object Prefs {
         beatMatch.value = s.optBoolean("beatMatch", true); trimSilence.value = s.optBoolean("trimSilence", true)
         keepAwake.value = s.optBoolean("keepAwake", false); eqName.value = s.optString("eq", "Flat")
         eqCustom.value = s.optJSONArray("eqCustom")?.let { a -> (0 until 10).map { a.optDouble(it, 0.0).toFloat() } } ?: List(10) { 0f }
-        motion.value = s.optBoolean("motion", true); liquid.value = s.optBoolean("liquidGlass", true);
+        motion.value = s.optBoolean("motion", true); liquid.value = false;
         glassThick.value = s.optDouble("glassThick", 24.0).toFloat(); glassBend.value = s.optDouble("glassBend", 0.6).toFloat(); glassSplit.value = s.optDouble("glassSplit", 0.16).toFloat()
         glassFrost.value = s.optDouble("glassFrost", 0.25).toFloat(); glassOpacity.value = s.optDouble("glassOpacity", 0.5).toFloat(); glassShine.value = s.optBoolean("glassShine", true); tuck.value = s.optBoolean("tuckPinned", false); scrollTimer.value = s.optDouble("scrollTimer", 1.5).toFloat(); autoSaver.value = s.optBoolean("autoSaver", true); vizShift.value = s.optDouble("vizShift", 0.0).toFloat(); NativePlayer.vizShift(vizShift.value)
         compress.value = s.optBoolean("compress", true); autofill.value = s.optBoolean("autofill", true)
@@ -110,7 +110,7 @@ object Prefs {
         glassThick.value = thick; glassBend.value = bend; glassSplit.value = split; glassFrost.value = frost; glassOpacity.value = opacity; glassShine.value = shine
         s.put("glassThick", thick.toDouble()); s.put("glassBend", bend.toDouble()); s.put("glassSplit", split.toDouble()); s.put("glassFrost", frost.toDouble()); s.put("glassOpacity", opacity.toDouble()); s.put("glassShine", shine); Store.save()
     }
-    fun setLiquid(v: Boolean) { liquid.value = v; put("liquidGlass", v) }
+    fun setLiquid(v: Boolean) { liquid.value = false }
     fun setMotion(v: Boolean) { motion.value = v; put("motion", v) }
     fun setVizShift(v: Float) { vizShift.value = v; NativePlayer.vizShift(v); put("vizShift", v.toDouble()) }
     fun setAutoSaver(v: Boolean) { autoSaver.value = v; put("autoSaver", v) }

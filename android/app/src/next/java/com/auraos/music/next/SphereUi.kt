@@ -70,7 +70,7 @@ fun sphereBlocks(): List<@Composable () -> Unit> = listOf({ SpherePage() })
 @Composable
 private fun SpherePage() {
     val comp by Sphere.computer.collectAsState()
-    DisposableEffect(comp?.key) { Sphere.start(); Sphere.refreshLibrary(); onDispose { Sphere.stop() } }
+    DisposableEffect(comp?.key) { runCatching { Sphere.start(); Sphere.refreshLibrary() }; onDispose { runCatching { Sphere.stop() } } }
     if (comp == null) PairCard() else Connected(comp!!)
 }
 
@@ -189,7 +189,7 @@ private fun Connected(comp: Sphere.Computer) {
             Btn(if (busy == "sending") "Sending…" else "Play on computer", enabled = on && busy.isEmpty()) { Sphere.handOff() }
         })
         transfers[mine.id]?.let { p -> Box(Modifier.padding(horizontal = 18.dp, vertical = 8.dp).fillMaxWidth().height(4.dp).clip(CircleShape).background(C.surface3)) {
-            Box(Modifier.fillMaxWidth(p).fillMaxHeight().background(a)) } }
+            Box(Modifier.fillMaxWidth(p.coerceIn(0f, 1f)).fillMaxHeight().background(a)) } }
     }
 
     // ---- syncing

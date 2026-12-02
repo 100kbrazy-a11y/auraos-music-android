@@ -68,14 +68,14 @@ fun SSlider(title: String, sub: String, value: String, v: Float, range: ClosedFl
     }
 }
 
-@Composable internal fun Div() = Box(Modifier.padding(start = 70.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.05f)))
+@Composable internal fun Div() = Box(Modifier.padding(start = 74.dp, end = 16.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.05f)))
 
 /** a row of a settings card: tinted icon, title and sub-line, then a value, a chevron or a control */
 @Composable
 fun SRow(sg: SG, title: String, sub: String = "", value: String? = null, chevron: Boolean = false, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().heightIn(min = 62.dp).then(if (onClick != null) Modifier.clickable { Hap.tap(); onClick() } else Modifier).padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        SIcon(sg, 26.dp)
+        Box(Modifier.size(44.dp).clip(CookieShape(9, 0.07f)).background(mix(accent, 0.22f, C.surface3)), contentAlignment = Alignment.Center) { SIcon(sg, 24.dp) }
         Column(Modifier.weight(1f)) { T(title, 15.5.sp, W650); if (sub.isNotEmpty()) T(sub, 13.sp, color = C.sub, lines = 3) }
         if (value != null) T(value, 15.sp, W600, C.sub)
         if (chevron) Icon(Ic.Chevron, Modifier.rotate(-90f), 18.dp, C.sub)
@@ -542,13 +542,6 @@ private fun shapeBlocks(): List<@Composable () -> Unit> = listOf(
             val sh = Cfg.artShape.use()
             SChoice("Shape", listOf("Rounded", "Circle", "Square"), sh) { Cfg.artShape.set(it) }
             if (sh == 0) { val r = Cfg.artRadius.use(); SSlider("Corner roundness", "", "${r.toInt()} dp", r, 0f..24f, 1f) { Cfg.artRadius.set(it) } }
-        }
-    },
-    {
-        val liquid by Prefs.liquid.collectAsState()
-        Group("Liquid Glass") {
-            SSwitch(SG.Shapes, "Liquid Glass", if (liquid) "Real glass on every clear control. It bends the music behind it" else "Off · classic frosted blur", liquid) { Prefs.setLiquid(it) }; Div()
-            SRow(SG.Customize, "Glass", "Thickness, bend, colour split, frost, opacity, tilt shine", chevron = true, onClick = { Dialogs.sheet { GlassSheet() } })
         }
     }
 )

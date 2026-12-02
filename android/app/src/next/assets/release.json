@@ -2,6 +2,16 @@
  "format": "Version numbers are MAJOR.MINOR.PATCH (big redesign . new features . fixes). Every update has a name. Newest first. Bump this file to ship an update.",
  "releases": [
   {
+   "version": "2.23.0",
+   "name": "The Material You Update",
+   "date": "2026-12-01",
+   "notes": [
+    "Liquid Glass is gone. The dock, bars, sheets and dialogs are now solid Material You surfaces tinted with your accent colour.",
+    "A rounder, more playful look: cookie-shaped icon badges in Settings, pill buttons and chips, and tonal cards.",
+    "Fixed a crash when opening Strata Sphere. Network problems are now handled quietly instead of closing the app, and the Android 17 local network permission is declared."
+   ]
+  },
+  {
    "version": "2.22.1",
    "name": "The Cover Fix",
    "date": "2026-12-01",

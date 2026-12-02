@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
@@ -297,7 +298,7 @@ fun Tools(filter: (() -> Unit)? = null, sortTab: Int? = null) {
 @Composable
 fun Btn(text: String, ic: Ic? = null, tonal: Boolean = false, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val a = accent
-    Row(modifier.height(44.dp).press { if (enabled) onClick() }.clip(RoundedCornerShape(22.dp)).background(if (tonal) mix(a, 0.22f, C.surface2) else a).padding(horizontal = 20.dp),
+    Row(modifier.height(48.dp).alpha(if (enabled) 1f else 0.5f).press { if (enabled) onClick() }.clip(RoundedCornerShape(24.dp)).background(if (tonal) mix(a, 0.26f, C.surface3) else a).padding(horizontal = 22.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         val fg = if (tonal) C.text else C.onAccent
         if (ic != null) { Icon(ic, size = 20.dp, tint = fg); Spacer(Modifier.width(8.dp)) }
@@ -309,8 +310,8 @@ fun Btn(text: String, ic: Ic? = null, tonal: Boolean = false, modifier: Modifier
 @Composable
 fun Chip(label: String, on: Boolean, n: Int? = null, ic: Ic? = null, onClick: () -> Unit) {
     val a = accent
-    Row(Modifier.rubber(4.dp).height(34.dp).clip(RoundedCornerShape(10.dp)).background(if (on) mix(a, 0.30f, C.surface2) else Color.Transparent)
-        .then(if (on) Modifier else Modifier.border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp))).clickable { Hap.tick(); onClick() }.padding(horizontal = 14.dp),
+    Row(Modifier.rubber(4.dp).height(36.dp).clip(RoundedCornerShape(18.dp)).background(if (on) mix(a, 0.34f, C.surface3) else Color.Transparent)
+        .then(if (on) Modifier else Modifier.border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))).clickable { Hap.tick(); onClick() }.padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (ic != null) Icon(ic, size = 16.dp)
         T(label, 13.5.sp, W650)

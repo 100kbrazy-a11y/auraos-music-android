@@ -7,6 +7,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -112,12 +114,24 @@ object Liquid {
     }
 }
 
-/** this control is a pane of glass. [corners]: tl, tr, br, bl in dp (null = all [corner]); [scrim] = a dark layer instead */
+/**
+ * Strata Music no longer has glass: this keeps the old name, but every "pane" is now a solid Material You surface with the
+ * app's accent folded in (docks, bars, sheets, dialogs) and the selected-tab bubble a stronger tonal pill. [scrim] = a dim layer.
+ * [corners]: tl, tr, br, bl in dp (null = all [corner]).
+ */
 fun Modifier.liquid(id: String, corner: Dp, tint: Color = Color(0xFF1A1A20).copy(alpha = 0.4f), z: Int = 0, alpha: Float = 1f, on: Boolean = true,
                     corners: List<Dp>? = null, scrim: Boolean = false): Modifier = composed {
-    val d = LocalDensity.current
-    val radii = with(d) { (corners ?: listOf(corner, corner, corner, corner)).map { it.toPx() }.toFloatArray() }
-    SideEffect { if (on) Liquid.styles[id] = GlassStyle(radii, tint, z, alpha, scrim) else { Liquid.styles.remove(id); Liquid.rects.remove(id); Liquid.coords.remove(id) } }
-    DisposableEffect(id) { onDispose { Liquid.styles.remove(id); Liquid.rects.remove(id); Liquid.coords.remove(id) } }
-    this.onGloballyPositioned { Liquid.coords[id] = it; Liquid.rects[id] = it.boundsInRoot() }
+    if (!on) return@composed this
+    val a = accent
+    val c = corners ?: listOf(corner, corner, corner, corner)
+    val shape = RoundedCornerShape(topStart = c[0], topEnd = c[1], bottomEnd = c[2], bottomStart = c[3])
+    val color = when {
+        scrim -> Color.Black
+        id == "snack" -> Color(0xFFECECF0)
+        id.startsWith("tab-bubble") -> mix(a, 0.34f, C.surface3)
+        id == "dock-mini" || id == "dock-tabs" || id == "mini-float" || id == "head" || id == "tools" || id == "selbar" -> mix(a, 0.14f, C.surface2)
+        else -> mix(a, 0.08f, C.surface2)
+    }
+    val k = if (scrim) alpha.coerceIn(0f, 1f) else alpha.coerceIn(0f, 1f)
+    this.background(color.copy(alpha = color.alpha * k), shape)
 }

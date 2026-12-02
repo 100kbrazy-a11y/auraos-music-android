@@ -792,15 +792,11 @@ private fun NpTabPill(pager: androidx.compose.foundation.pager.PagerState, go: (
     val dropPx = with(d) { (hDp + 40.dp).toPx() }
     val page = pager.currentPage
     Box(modifier.size(cellDp * 3 + pad * 2, hDp).graphicsLayer { translationY = (1f - rise.value) * dropPx; alpha = smooth(0f, 0.3f, rise.value) }) {
-        // the glass: the dock's tint, a sheen along the top and a bright rim (the pane itself can't bend the player behind it, so the look is drawn)
-        Box(Modifier.matchParentSize().clip(shape)
-            .background(Brush.verticalGradient(listOf(tint.copy(alpha = 0.66f), tint.copy(alpha = 0.52f))))
-            .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.55f to Color.Transparent))
-            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.40f), Color.White.copy(alpha = 0.07f), Color.White.copy(alpha = 0.18f))), shape))
+        // the dock's solid Material You container
+        Box(Modifier.matchParentSize().clip(shape).background(mix(a, 0.14f, C.surface2)))
         // the bubble under the current tab
         Box(Modifier.offset { IntOffset((padPx + (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 2f) * cell).roundToInt(), ((hDp - bubbleH).toPx() / 2).roundToInt()) }
-            .size(cellDp, bubbleH).clip(RoundedCornerShape(50)).background(mix(a, 0.30f, Color(0xFF2A2830)).copy(alpha = 0.50f))
-            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(50)))
+            .size(cellDp, bubbleH).clip(RoundedCornerShape(50)).background(mix(a, 0.34f, C.surface3)))
         Row(Modifier.fillMaxSize().padding(horizontal = pad)) {
             repeat(3) { i ->
                 val on = page == i
