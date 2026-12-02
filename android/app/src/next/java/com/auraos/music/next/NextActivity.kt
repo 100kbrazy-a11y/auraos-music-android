@@ -164,9 +164,9 @@ object Pager {
 fun Themed(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = darkColorScheme(background = C.bg, surface = C.surface, onSurface = C.text, onBackground = C.text)) {
         val songs by Store.songs.collectAsState()
-        val st by NativePlayer.state.collectAsState()
+        val stS = NativePlayer.state.collectAsState(); val curIdx by remember { derivedStateOf { stS.value.index } }   // (not the position: that changes all the time)
         val q by Ctl.queue.collectAsState()
-        val cur = q.getOrNull(st.index)?.let { s -> songs.firstOrNull { it.id == s.id } ?: s }
+        val cur = q.getOrNull(curIdx)?.let { s -> songs.firstOrNull { it.id == s.id } ?: s }
         // the whole app takes the playing song's cover colour (like --accent)
         val follow by Prefs.coverAccent.collectAsState(); val fixed by Prefs.accent.collectAsState()
         val fromCover = remember(cur?.cover) { cur?.cover?.takeIf { it.isNotEmpty() }?.let { Accents.of(Store.coverFile(it)) } }
@@ -244,16 +244,17 @@ fun FgApp() {
     val scope = rememberCoroutineScope()
     Morph.scope = scope
     val songs by Store.songs.collectAsState()
-    val st by NativePlayer.state.collectAsState()
+    val stS = NativePlayer.state.collectAsState()
+    val playing by remember { derivedStateOf { stS.value.playing } }; val curIdx by remember { derivedStateOf { stS.value.index } }
     val vMotion by Prefs.motion.collectAsState(); val vSaving by Prefs.saving.collectAsState()
-    LaunchedEffect(st.playing, vMotion, vSaving) { VizHold.refresh(st.playing, vMotion && !vSaving) }
+    LaunchedEffect(playing, vMotion, vSaving) { VizHold.refresh(playing, vMotion && !vSaving) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(1400); Onboard.check() }
     val q by Ctl.queue.collectAsState()
     val busy by Store.busy.collectAsState()
     val awake by Prefs.keepAwake.collectAsState()
     val motion by Prefs.motion.collectAsState(); val saving by Prefs.saving.collectAsState()
     var full by NpState.open
-    val cur = q.getOrNull(st.index)?.let { s -> songs.firstOrNull { it.id == s.id } ?: s }
+    val cur = q.getOrNull(curIdx)?.let { s -> songs.firstOrNull { it.id == s.id } ?: s }
     val acc = accent
     val liquid by Prefs.liquid.collectAsState()
     val askNotif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }

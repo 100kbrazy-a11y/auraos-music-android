@@ -134,7 +134,13 @@ fun WavyTrack(frac: Float, playing: Boolean, color: Color, track: Color, thickne
 private val PLAYFUL = listOf(9 to 0.085f, 7 to 0.11f, 12 to 0.07f, 6 to 0.12f, 4 to 0.16f, 8 to 0.10f, 5 to 0.13f, 10 to 0.08f, 3 to 0.18f, 14 to 0.055f)
 fun playfulOf(key: String): Pair<Int, Float> { var h = 0; for (c in key) h = (h * 31 + c.code) and 0x7fffffff; return PLAYFUL[h % PLAYFUL.size] }
 /** every cover, artist and playlist gets its own playful shape, always the same one for the same thing */
-fun playfulShape(key: String, puff: Float = 0f): Shape { val (b, d) = playfulOf(key); return MorphShape(1f, b, d * (1f + puff)) }
+fun playfulShape(key: String, puff: Float = 0f): Shape {
+    val (b, d) = playfulOf(key)
+    if (puff != 0f) return MorphShape(1f, b, d * (1f + puff))
+    // one shape object per kind, reused everywhere: the same object lets Compose keep its outline instead of rebuilding it
+    return shapeCache.getOrPut(b * 1000 + (d * 1000).toInt()) { MorphShape(1f, b, d) }
+}
+private val shapeCache = java.util.concurrent.ConcurrentHashMap<Int, Shape>()
 
 /** the desktop's album cover: a soft square (squircle) */
 val Squircle: Shape = MorphShape(0f)
