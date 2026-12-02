@@ -312,6 +312,13 @@ internal fun MiniBar(s: Song, st: NativePlayer.St, onOpen: () -> Unit) {
     val a = accent
     val d = LocalDensity.current
     val tugMax = with(d) { 20.dp.toPx() }; val tugK = with(d) { 55.dp.toPx() }; val breakAt = with(d) { 120.dp.toPx() }; val barH = with(d) { 62.dp.toPx() }
+    val there by Sphere.remote.collectAsState(); val comp by Sphere.computer.collectAsState()
+    // a small tag over the mini player while another device plays
+    if (there && comp != null) Box(Modifier.fillMaxWidth().wrapContentHeight(unbounded = true).offset(y = (-14).dp), contentAlignment = Alignment.TopCenter) {
+        Row(Modifier.clip(RoundedCornerShape(50)).background(C.container).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            SIcon(SG.Sphere, 11.dp, C.onContainer); T("Playing on ${comp!!.name}", 10.5.sp, W650, C.onContainer)
+        }
+    }
     Box(Modifier.fillMaxSize().onGloballyPositioned { if (!Morph.carrying) Morph.mini = it.boundsInRoot() }
         .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { Hap.tap(); Morph.tapOpen(false) }
         .pointerInput(Unit) {
@@ -664,7 +671,11 @@ private fun NpTopBar(s: Song, onClose: () -> Unit, extrasHere: Boolean, lyr: Boo
     Row(Modifier.fillMaxWidth().height(if (extrasHere) 46.dp else 52.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (extrasHere) 0.dp else 6.dp)) {
         IB(Ic.Down, onClick = onClose)
         Column(Modifier.weight(1f).padding(start = if (extrasHere) 4.dp else 0.dp), horizontalAlignment = if (extrasHere) Alignment.Start else Alignment.CenterHorizontally) {
-            T("PLAYING FROM", if (extrasHere) 11.sp else 12.sp, color = Color.White.copy(alpha = 0.7f)); T(ctxLabel.ifBlank { s.album.ifBlank { "Your Library" } }, if (extrasHere) 12.5.sp else 13.5.sp, W700, Color.White)
+            val there by Sphere.remote.collectAsState(); val comp by Sphere.computer.collectAsState()
+            if (there && comp != null) {   // another device is playing: said quietly where the "Playing from" line is
+                T("PLAYING ON", if (extrasHere) 11.sp else 12.sp, color = Color.White.copy(alpha = 0.7f))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) { SIcon(SG.Sphere, 14.dp, accent); T(comp!!.name, if (extrasHere) 12.5.sp else 13.5.sp, W700, accent) }
+            } else { T("PLAYING FROM", if (extrasHere) 11.sp else 12.sp, color = Color.White.copy(alpha = 0.7f)); T(ctxLabel.ifBlank { s.album.ifBlank { "Your Library" } }, if (extrasHere) 12.5.sp else 13.5.sp, W700, Color.White) }
         }
         if (extrasHere) npExtras(lyr, onLyrics).forEach { it() }
         IB(if (awake) Ic.Sun else Ic.Moon, on = awake) { if (!awake) Hap.success() else Hap.soft(); Prefs.setAwake(!awake); Toasts.show(if (!awake) "The screen stays on while the player is open" else "The screen sleeps as usual") }

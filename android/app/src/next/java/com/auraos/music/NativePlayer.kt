@@ -25,6 +25,9 @@ object NativePlayer {
     data class St(val playing: Boolean = false, val index: Int = -1, val id: String = "", val pos: Long = 0, val dur: Long = 0, val count: Int = 0)
 
     val state = MutableStateFlow(St())
+    /** set while another device is playing (Strata Sphere): the player shows and controls that device, not this phone */
+    @Volatile var mirror: MirrorCtl? = null
+    interface MirrorCtl { fun toggle(); fun next(); fun prev(); fun seek(ms: Long) }
     val errors = MutableSharedFlow<String>(extraBufferCapacity = 4)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var started = false
@@ -49,8 +52,11 @@ object NativePlayer {
         }
     }
 
+    /** shows this phone's own player again (after another device was playing) */
+    fun refresh() { AuraPlaybackService.instance?.let { publish(it.state()) } }
+
     private fun publish(d: JSObject) {
-        state.value = St(d.optBoolean("playing"), d.optInt("index", -1), d.optString("id", ""), d.optLong("pos"), d.optLong("dur"), d.optInt("count"))
+        if (mirror == null) state.value = St(d.optBoolean("playing"), d.optInt("index", -1), d.optString("id", ""), d.optLong("pos"), d.optLong("dur"), d.optInt("count"))
     }
 
     private suspend fun service(): AuraPlaybackService? {
@@ -75,20 +81,23 @@ object NativePlayer {
     }
 
     fun toggle() {
+        mirror?.let { it.toggle(); return }
         val s = AuraPlaybackService.instance ?: return
         if (state.value.playing) s.pause() else s.play()
     }
     fun next() {
+        mirror?.let { it.next(); return }
         val s = AuraPlaybackService.instance ?: return
         val st = state.value
         if (st.index + 1 < st.count) s.skipTo(st.index + 1, 0, true)
     }
     fun prev() {
+        mirror?.let { it.prev(); return }
         val s = AuraPlaybackService.instance ?: return
         val st = state.value
         if (st.pos > AuraPlaybackService.prevMs || st.index <= 0) s.seek(0) else s.skipTo(st.index - 1, 0, true)
     }
-    fun seek(ms: Long) { AuraPlaybackService.instance?.seek(ms) }
+    fun seek(ms: Long) { mirror?.let { it.seek(ms); return }; AuraPlaybackService.instance?.seek(ms) }
     /** 0 = off, 1 = all, 2 = one */
     fun repeat(mode: Int) {
         AuraPlaybackService.instance?.setRepeat(if (mode == 2) Player.REPEAT_MODE_ONE else if (mode == 1) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF)

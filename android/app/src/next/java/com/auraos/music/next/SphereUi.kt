@@ -70,7 +70,7 @@ fun sphereBlocks(): List<@Composable () -> Unit> = listOf({ SpherePage() })
 @Composable
 private fun SpherePage() {
     val comp by Sphere.computer.collectAsState()
-    DisposableEffect(comp?.key) { runCatching { Sphere.start(); Sphere.refreshLibrary() }; onDispose { runCatching { Sphere.stop() } } }
+    DisposableEffect(comp?.key) { Sphere.pageOpen = true; runCatching { Sphere.start(); Sphere.refreshLibrary() }; onDispose { Sphere.pageOpen = false; if (!Sphere.remote.value) runCatching { Sphere.stop() } } }
     if (comp == null) PairCard() else Connected(comp!!)
 }
 
@@ -192,7 +192,7 @@ private fun Connected(comp: Sphere.Computer) {
     val remote by Sphere.remote.collectAsState()
     if (remote) Group(null) {
         SRow(SG.Sphere, "Playing on ${comp.name}", "Songs you play on this phone go to the computer, the whole queue", trailing = {
-            Btn("Stop", tonal = true) { Sphere.remote.value = false; Toasts.show("Songs play on this phone again") }
+            Btn("Stop", tonal = true) { Sphere.setRemote(false); Toasts.show("Songs play on this phone again") }
         })
     }
     val mine = queue.getOrNull(phone.index)

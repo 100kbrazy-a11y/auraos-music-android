@@ -189,7 +189,7 @@ object Sphere {
         }
     }
 
-    fun forget() { remote.value = false; stop(); host = ""; save(null); state.value = RState(); library.value = RLibrary(); online.value = false }
+    fun forget() { setRemote(false); stop(); host = ""; save(null); state.value = RState(); library.value = RLibrary(); online.value = false }
 
     // ------------------------------------------------------------------ the computer's player
 
@@ -262,7 +262,7 @@ object Sphere {
 
     /** "Play on this phone": the computer's song carries on here from the same second; the computer pauses */
     fun takeOver(ctx: Context) {
-        remote.value = false; sendJob?.cancel(); busy.value = ""
+        setRemote(false); sendJob?.cancel(); busy.value = ""
         val s = state.value; val r = s.song ?: return
         val at = (livePos(s) * 1000).toLong()
         val local = onPhone(r)
@@ -278,6 +278,56 @@ object Sphere {
      */
     val remote = MutableStateFlow(false)
     private var sendJob: kotlinx.coroutines.Job? = null
+    private var mirrorJob: kotlinx.coroutines.Job? = null
+    private var phoneQueue: List<Song>? = null
+    var pageOpen = false
+
+    /** for the build checks: a pretend computer playing a song, so the mirrored player can be looked at without one */
+    fun demoRemote() {
+        computer.value = Computer("demo", "Kernora PC", listOf("127.0.0.1"), 9, "demo")
+        state.value = RState(playing = true, pos = 42.0, dur = 214.0, at = System.currentTimeMillis(),
+            song = RSong("d1", "Midnight Static", "Luma Vale", "Afterglow", "Luma Vale", 1, 1, "2025", "", 214.0, 0, "mp3", false))
+        setRemote(true)
+    }
+
+    /**
+     * While the computer plays, the phone's player follows it: the computer's song, its queue and its timeline (ticking
+     * live), and play / pause / skip / seek go to the computer. "Play on this phone" or Stop hands the phone its own player back.
+     */
+    fun setRemote(on: Boolean) {
+        if (remote.value == on) return
+        remote.value = on
+        if (on) {
+            start()
+            phoneQueue = Ctl.queue.value
+            com.auraos.music.NativePlayer.mirror = object : com.auraos.music.NativePlayer.MirrorCtl {
+                override fun toggle() { val p = !state.value.playing; state.value = state.value.copy(playing = p, pos = livePos(), at = System.currentTimeMillis()); cmd(if (p) "play" else "pause") }
+                override fun next() { cmd("next") }
+                override fun prev() { cmd("previous") }
+                override fun seek(ms: Long) { state.value = state.value.copy(pos = ms / 1000.0, at = System.currentTimeMillis()); cmd("seek") { put("t", ms / 1000.0) } }
+            }
+            mirrorJob?.cancel()
+            mirrorJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main).launch {
+                var lastIds = emptyList<String>()
+                while (isActive) {
+                    val st = state.value; val r = st.song
+                    if (r != null) {
+                        val list = (listOf(r) + st.upNext).map { onPhone(it) ?: streamed(it) }
+                        val ids = list.map { it.id }
+                        if (ids != lastIds) { Ctl.queue.value = list; lastIds = ids }
+                        com.auraos.music.NativePlayer.state.value = com.auraos.music.NativePlayer.St(st.playing, 0, list[0].id, (livePos(st) * 1000).toLong(), (st.dur * 1000).toLong(), list.size)
+                    }
+                    kotlinx.coroutines.delay(250)   // the timeline ticks smoothly between the computer's updates
+                }
+            }
+        } else {
+            mirrorJob?.cancel(); mirrorJob = null
+            com.auraos.music.NativePlayer.mirror = null
+            phoneQueue?.let { Ctl.queue.value = it }; phoneQueue = null
+            com.auraos.music.NativePlayer.refresh()
+            if (!pageOpen) stop()
+        }
+    }
 
     /** "Play on computer": the phone's song carries on there from the same second, with the rest of the queue after it */
     fun handOff(done: (Boolean) -> Unit = {}) {
@@ -291,8 +341,8 @@ object Sphere {
     fun playThere(list: List<Song>, index: Int, at: Double = 0.0, done: (Boolean) -> Unit = {}) {
         val songs = list.drop(index.coerceIn(0, list.size - 1)).take(300)
         if (songs.isEmpty()) return
-        remote.value = true
         if (com.auraos.music.NativePlayer.state.value.playing) com.auraos.music.NativePlayer.toggle()
+        setRemote(true)
         sendJob?.cancel()
         busy.value = "sending"
         sendJob = scope.launch {
