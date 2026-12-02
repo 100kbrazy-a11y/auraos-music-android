@@ -298,7 +298,13 @@ fun MiniRow(s: Song, st: NativePlayer.St, swipe: Boolean = true) {
         val body: @Composable (Song) -> Unit = { x ->
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Art(x.cover, 44.dp, shape = when (Cfg.miniArt.use()) { 1 -> CircleShape; 2 -> androidx.compose.ui.graphics.RectangleShape; else -> RoundedCornerShape(10.dp) }, phName = x.album)
-                Column(Modifier.weight(1f)) { T(x.title, 15.sp, W700); if (Cfg.miniArtist.use()) T(x.artist.ifBlank { "Unknown Artist" }, 13.sp, color = C.sub) }
+                Column(Modifier.weight(1f)) { T(x.title, 15.sp, W700)
+                    // while another device plays, the artist line quietly says where: "Luma Vale · on Kernora PC"
+                    val there by Sphere.remote.collectAsState(); val comp by Sphere.computer.collectAsState()
+                    if (there && comp != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (Cfg.miniArtist.use()) T(x.artist.ifBlank { "Unknown Artist" } + " · ", 13.sp, color = C.sub)
+                        SIcon(SG.Sphere, 12.dp, accent); T(" ${comp!!.name}", 13.sp, W650, accent)
+                    } else if (Cfg.miniArtist.use()) T(x.artist.ifBlank { "Unknown Artist" }, 13.sp, color = C.sub) }
             }
         }
         if (swipe) SongSwiper(Modifier.weight(1f).fillMaxHeight().clipToBounds(), 24.dp) { x -> body(x) } else Box(Modifier.weight(1f).fillMaxHeight()) { body(s) }
@@ -312,13 +318,6 @@ internal fun MiniBar(s: Song, st: NativePlayer.St, onOpen: () -> Unit) {
     val a = accent
     val d = LocalDensity.current
     val tugMax = with(d) { 20.dp.toPx() }; val tugK = with(d) { 55.dp.toPx() }; val breakAt = with(d) { 120.dp.toPx() }; val barH = with(d) { 62.dp.toPx() }
-    val there by Sphere.remote.collectAsState(); val comp by Sphere.computer.collectAsState()
-    // a small tag over the mini player while another device plays
-    if (there && comp != null) Box(Modifier.fillMaxWidth().wrapContentHeight(unbounded = true).offset(y = (-14).dp), contentAlignment = Alignment.TopCenter) {
-        Row(Modifier.clip(RoundedCornerShape(50)).background(C.container).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            SIcon(SG.Sphere, 11.dp, C.onContainer); T("Playing on ${comp!!.name}", 10.5.sp, W650, C.onContainer)
-        }
-    }
     Box(Modifier.fillMaxSize().onGloballyPositioned { if (!Morph.carrying) Morph.mini = it.boundsInRoot() }
         .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { Hap.tap(); Morph.tapOpen(false) }
         .pointerInput(Unit) {
