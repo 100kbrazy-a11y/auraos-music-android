@@ -58,7 +58,7 @@ adb shell am force-stop $P; sleep 2
 adb shell am start -n $P/com.auraos.music.next.NextActivity --ez liquid true; sleep 20
 shot 12-liquid; adb shell input tap 540 1300; sleep 5; shot 13-liquid2
 adb get-state || echo "EMULATOR GONE after liquid glass"
-adb shell input keyevent 4 >/dev/null 2>&1; sleep 1; echo '==ANR=='; adb root >/dev/null 2>&1; sleep 2; adb shell 'for f in /data/anr/*; do grep -A45 "\"main\"" $f | head -60; done' 2>&1 | head -90; echo '==ENDANR==';
+adb shell input keyevent 4 >/dev/null 2>&1; sleep 1; echo '==ANR=='; adb root >/dev/null 2>&1; sleep 2; adb shell 'for f in /data/anr/*; do if grep -q "Cmd line: com.auraos" $f; then echo "FILE $f"; grep -E "^\"[^\"]+\" .*(Runnable|Native)" $f | head -20; grep -A60 "^\"main\"" $f | head -70; fi; done' 2>&1 | head -160; echo '==ENDANR==';
 echo '==LOG=='; grep -A40 'FATAL EXCEPTION' live.txt | head -120; grep -E 'AndroidRuntime|Strata|OutOfMemory' live.txt | grep -v BLAST | head -40; echo '==ENDLOG=='
 for f in [0-9]*.png; do
   [ -s "$f" ] || continue
