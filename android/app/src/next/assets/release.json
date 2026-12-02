@@ -2,6 +2,15 @@
  "format": "Version numbers are MAJOR.MINOR.PATCH (big redesign . new features . fixes). Every update has a name. Newest first. Bump this file to ship an update.",
  "releases": [
   {
+   "version": "2.24.2",
+   "name": "The Connect Update",
+   "date": "2026-12-02",
+   "notes": [
+    "Strata Sphere: Play on computer now sends your whole queue, not just one song, and the computer stays the active device. Anything you play on the phone goes to the computer until you tap Stop or Play on this phone.",
+    "Fixed a crash when pressing the play button in the player."
+   ]
+  },
+  {
    "version": "2.24.1",
    "name": "The Material You Fix",
    "date": "2026-12-02",

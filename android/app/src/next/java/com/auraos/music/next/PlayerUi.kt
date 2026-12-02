@@ -740,7 +740,9 @@ private fun NpControls(playSize: Dp, modifier: Modifier) {
         val morph by rememberMorph(st.playing); val spin by rememberSpin(st.playing)
         val shp = MorphShape(morph.coerceIn(0f, 1.2f))
         Box(Modifier.size(playSize).scale(pps), contentAlignment = Alignment.Center) {
-            Box(Modifier.matchParentSize().graphicsLayer { rotationZ = spin }.then(if (style == 2) Modifier else Modifier.shadow(30.dp, shp, ambientColor = a, spotColor = a)).clip(shp).background(bg)
+            // a soft glow behind it (drawn, not a system shadow: a shadow that follows a shape changing every frame is heavy on the GPU)
+            if (style != 2) Box(Modifier.matchParentSize().scale(1.35f).background(Brush.radialGradient(listOf(a.copy(alpha = 0.35f), Color.Transparent)), CircleShape))
+            Box(Modifier.matchParentSize().graphicsLayer { rotationZ = spin }.clip(shp).background(bg)
                 .then(if (style == 2) Modifier.border(2.5.dp, Color.White, shp) else Modifier))
             Box(Modifier.matchParentSize().clip(CircleShape).clickable(ppSrc, null) { Hap.press(); NativePlayer.toggle() }, contentAlignment = Alignment.Center) {
                 Icon(if (st.playing) Ic.Pause else Ic.Play, size = playSize * 0.45f, tint = fg)

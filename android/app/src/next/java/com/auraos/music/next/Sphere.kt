@@ -183,7 +183,7 @@ object Sphere {
         }
     }
 
-    fun forget() { stop(); host = ""; save(null); state.value = RState(); library.value = RLibrary(); online.value = false }
+    fun forget() { remote.value = false; stop(); host = ""; save(null); state.value = RState(); library.value = RLibrary(); online.value = false }
 
     // ------------------------------------------------------------------ the computer's player
 
@@ -256,6 +256,7 @@ object Sphere {
 
     /** "Play on this phone": the computer's song carries on here from the same second; the computer pauses */
     fun takeOver(ctx: Context) {
+        remote.value = false; sendJob?.cancel(); busy.value = ""
         val s = state.value; val r = s.song ?: return
         val at = (livePos(s) * 1000).toLong()
         val local = onPhone(r)
@@ -265,41 +266,59 @@ object Sphere {
         Toasts.show("Playing on this phone")
     }
 
-    /** "Play on computer": the phone's song carries on there; sends the file first when the computer doesn't have it */
+    /**
+     * The computer is the active device (like Spotify Connect): everything you play on the phone goes to it, the whole
+     * queue and not only one song, until you choose "Play on this phone".
+     */
+    val remote = MutableStateFlow(false)
+    private var sendJob: kotlinx.coroutines.Job? = null
+
+    /** "Play on computer": the phone's song carries on there from the same second, with the rest of the queue after it */
     fun handOff(done: (Boolean) -> Unit = {}) {
         val st = com.auraos.music.NativePlayer.state.value
-        val cur = Ctl.queue.value.getOrNull(st.index) ?: return
-        val at = st.pos / 1000.0
-        val wasPlaying = st.playing
-        if (cur.id.startsWith("sphere-")) {                       // it came from the computer anyway
-            cmd("playSongs") { put("ids", JSONArray(listOf(cur.id.removePrefix("sphere-")))); put("at", at) }
-            if (wasPlaying) com.auraos.music.NativePlayer.toggle()
-            done(true); return
-        }
-        val there = onComputer(cur)
-        if (there != null) {
-            cmd("playSongs") { put("ids", JSONArray(listOf(there.id))); put("at", at); put("context", "From your phone") }
-            if (wasPlaying) com.auraos.music.NativePlayer.toggle()
-            Toasts.show("Playing on ${computer.value?.name}")
-            done(true); return
-        }
+        val q = Ctl.queue.value
+        if (q.getOrNull(st.index) == null) return
+        playThere(q, st.index, st.pos / 1000.0, done)
+    }
+
+    /** plays [list] from [index] on the computer; the phone pauses. Songs the computer doesn't have are sent first, in order */
+    fun playThere(list: List<Song>, index: Int, at: Double = 0.0, done: (Boolean) -> Unit = {}) {
+        val songs = list.drop(index.coerceIn(0, list.size - 1)).take(300)
+        if (songs.isEmpty()) return
+        remote.value = true
+        if (com.auraos.music.NativePlayer.state.value.playing) com.auraos.music.NativePlayer.toggle()
+        sendJob?.cancel()
         busy.value = "sending"
-        scope.launch {
-            val ok = upload(cur, play = true, at = at)
-            busy.value = ""
-            withContext(Dispatchers.Main) {
-                if (ok) { if (wasPlaying) com.auraos.music.NativePlayer.toggle(); Toasts.show("Playing on ${computer.value?.name}") }
-                else Toasts.show("Couldn't send it to the computer")
-                done(ok)
+        sendJob = scope.launch {
+            fun idThere(s: Song, play: Boolean, at: Double): String? =
+                if (s.id.startsWith("sphere-")) s.id.removePrefix("sphere-") else onComputer(s)?.id ?: upload(s, play = play, at = at)
+            // the first song: plays the moment it's there
+            val first = songs.first()
+            val firstIsNew = !first.id.startsWith("sphere-") && onComputer(first) == null
+            val fid = idThere(first, play = true, at = at)
+            if (fid == null) { busy.value = ""; withContext(Dispatchers.Main) { Toasts.show("Couldn't send it to the computer"); done(false) }; return@launch }
+            if (!firstIsNew) cmd("playSongs") { put("ids", JSONArray(listOf(fid))); put("at", at); put("context", "From your phone") }
+            withContext(Dispatchers.Main) { Toasts.show("Playing on ${computer.value?.name}. Songs you play now go there too"); done(true) }
+            // then the rest of the queue, in order (songs it already has go straight in)
+            val have = mutableListOf<String>()
+            for (s in songs.drop(1)) {
+                if (!isActive) break
+                val there = if (s.id.startsWith("sphere-")) s.id.removePrefix("sphere-") else onComputer(s)?.id
+                if (there != null) { have += there; continue }
+                if (have.isNotEmpty()) { val ids = have.toList(); have.clear(); cmd("queue") { put("ids", JSONArray(ids)) } }
+                upload(s)?.let { id -> cmd("queue") { put("ids", JSONArray(listOf(id))) } }
             }
+            if (have.isNotEmpty()) cmd("queue") { put("ids", JSONArray(have)) }
+            busy.value = ""
+            refreshLibrary()
         }
     }
 
     /** a phone song to the computer's library */
-    private fun upload(s: Song, play: Boolean = false, at: Double = 0.0): Boolean {
-        val c = computer.value ?: return false
+    private fun upload(s: Song, play: Boolean = false, at: Double = 0.0): String? {
+        val c = computer.value ?: return null
         val f = File(Store.app.filesDir, s.path)
-        if (!f.exists()) return false
+        if (!f.exists()) return null
         fun e(v: String) = URLEncoder.encode(v, "UTF-8")
         val q = "/upload?name=${e(f.name)}&title=${e(s.title)}&artist=${e(s.artist)}&album=${e(s.album)}" + if (play) "&play=1&at=$at" else ""
         val tries = (listOf(host) + c.hosts).filter { it.isNotEmpty() }.distinct()
@@ -329,11 +348,11 @@ object Sphere {
                         cc.outputStream.use { o -> cf.inputStream().use { it.copyTo(o) } }
                         cc.responseCode; cc.disconnect()
                     } catch (_: Exception) { }
-                    return true
+                    return newId
                 }
             } catch (_: Exception) { progress(s.id, null) }
         }
-        return false
+        return null
     }
 
     private fun progress(id: String, p: Float?) { transfers.value = if (p == null) transfers.value - id else transfers.value + (id to p) }
@@ -384,7 +403,7 @@ object Sphere {
         busy.value = "sending"
         scope.launch {
             var n = 0
-            for (s in songs) if (upload(s)) n++
+            for (s in songs) if (upload(s) != null) n++
             busy.value = ""
             refreshLibrary()
             withContext(Dispatchers.Main) { Toasts.show(if (n == 0) "Couldn't send them" else "${plural(n, "song")} sent to ${computer.value?.name}") }

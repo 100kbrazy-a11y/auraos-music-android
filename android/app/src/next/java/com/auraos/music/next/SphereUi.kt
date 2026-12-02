@@ -189,8 +189,14 @@ private fun Connected(comp: Sphere.Computer) {
     }
 
     // ---- the other way: what the phone is playing goes to the computer
+    val remote by Sphere.remote.collectAsState()
+    if (remote) Group(null) {
+        SRow(SG.Sphere, "Playing on ${comp.name}", "Songs you play on this phone go to the computer, the whole queue", trailing = {
+            Btn("Stop", tonal = true) { Sphere.remote.value = false; Toasts.show("Songs play on this phone again") }
+        })
+    }
     val mine = queue.getOrNull(phone.index)
-    if (mine != null) Group("On this phone") {
+    if (mine != null && !remote) Group("On this phone") {
         SRow(SG.Music, mine.title, mine.artist, trailing = {
             Btn(if (busy == "sending") "Sending…" else "Play on computer", enabled = on && busy.isEmpty()) { Sphere.handOff() }
         })

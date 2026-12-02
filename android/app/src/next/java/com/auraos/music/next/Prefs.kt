@@ -216,6 +216,11 @@ object Ctl {
 
     fun play(ctx: Context, list: List<Song>, index: Int, label: String = "", shuffle: Boolean? = null) {
         if (list.isEmpty()) return
+        // playing on the computer (Strata Sphere): what you pick here plays there
+        if (Sphere.remote.value && Sphere.computer.value != null) {
+            val l = if (shuffle == true) listOf(list[index.coerceIn(0, list.size - 1)]) + (list - list[index.coerceIn(0, list.size - 1)]).shuffled() else list
+            Sphere.playThere(l, if (shuffle == true) 0 else index); return
+        }
         if (shuffle != null) Prefs.shuffle.value = shuffle
         orig = list; context.value = label
         var l = list; var i = index.coerceIn(0, list.size - 1)

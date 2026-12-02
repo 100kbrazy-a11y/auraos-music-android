@@ -40,7 +40,7 @@ go player 4; shot 08-player
 go npmenu; shot 09-npmenu
 go lyrics 5; shot 16-lyrics
 go queue; shot 17-queue
-go player 3; go toggle 3; shot 18-paused; go toggle 3; adb shell input keyevent 85; sleep 2; adb shell input keyevent 85; sleep 2
+go player 4; adb shell input tap 540 1884; sleep 3; shot 18-paused; adb shell input tap 540 1884; sleep 3; adb shell input tap 540 1884; sleep 2; adb shell input tap 540 1884; sleep 3; echo "APP PID after tapping play: $(adb shell pidof $P)"; go toggle 3; go toggle 3; adb shell input keyevent 85; sleep 2; adb shell input keyevent 85; sleep 2
 go prev 2; adb shell input keyevent 88; sleep 2; shot 19-playing
 go speed 3; shot 20-speed
 go set:pitch 2; go speed 3; shot 21-pitch
