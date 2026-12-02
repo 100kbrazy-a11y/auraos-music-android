@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 /** .group: a rounded card with an accent caption */
 @Composable
 fun Group(title: String?, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 16.dp).fillMaxWidth().clip(RoundedCornerShape(Cfg.cardRadius.use().dp)).background(mix(accent, 0.05f, C.surface)).border(0.dp, Color.Transparent, RoundedCornerShape(Cfg.cardRadius.use().dp))) {
+    Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 16.dp).fillMaxWidth().clip(RoundedCornerShape(Cfg.cardRadius.use().dp)).background(C.surface2).border(0.dp, Color.Transparent, RoundedCornerShape(Cfg.cardRadius.use().dp))) {
         if (title != null) T(title.uppercase(), 13.sp, W750, accent, spacing = 0.26.sp, modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 6.dp))
         content()
     }

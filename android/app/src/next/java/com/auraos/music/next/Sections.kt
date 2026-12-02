@@ -85,17 +85,18 @@ fun SIcon(sg: SG, size: Dp = 28.dp, tint: Color = accent) {
 @Composable
 fun SIconTile(sg: SG, tile: Dp = 46.dp, size: Dp = 28.dp) {
     val a = accent
-    Box(Modifier.size(tile).clip(RoundedCornerShape(tile * 0.32f)).background(mix(a, 0.16f, C.surface2)), contentAlignment = Alignment.Center) { SIcon(sg, size, a) }
+    val k = listOf(9 to 0.085f, 7 to 0.11f, 12 to 0.07f, 6 to 0.12f, 4 to 0.16f)[sg.ordinal % 5]
+    Box(Modifier.size(tile).clip(CookieShape(k.first, k.second)).background(C.container), contentAlignment = Alignment.Center) { SIcon(sg, size, C.onContainer) }
 }
 
 /** one section of Settings: its own button with its own icon */
 @Composable
 fun HubRow(sg: SG, title: String, sub: String, onClick: () -> Unit) {
     val r = RoundedCornerShape(Cfg.cardRadius.use().dp)
-    Row(Modifier.padding(horizontal = 14.dp, vertical = 5.dp).fillMaxWidth().clip(r).background(C.surface).border(1.dp, Color.White.copy(alpha = 0.06f), r)
-        .clickable { Hap.tap(); onClick() }.padding(horizontal = 18.dp, vertical = 18.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        SIcon(sg, 30.dp)
+    Row(Modifier.padding(horizontal = 14.dp, vertical = 4.dp).fillMaxWidth().rubber(3.dp).clip(r).background(C.surface2)
+        .clickable { Hap.tap(); onClick() }.padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        SIconTile(sg, 52.dp, 28.dp)
         Column(Modifier.weight(1f)) { T(title, 17.sp, W700); if (sub.isNotEmpty()) T(sub, 13.5.sp, color = C.sub, lines = 2) }
         Icon(Ic.Chevron, Modifier.rotate(-90f), 20.dp, C.sub)
     }

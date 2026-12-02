@@ -126,3 +126,10 @@ fun WavyTrack(frac: Float, playing: Boolean, color: Color, track: Color, thickne
         drawCircle(color, th * 0.9f, Offset(hx, cy))     // the handle
     }
 }
+
+/** the desktop's playful shapes for artists: each name always gets the same cookie, clover or flower */
+fun playfulShape(name: String): Shape {
+    var h = 0; for (c in name) h = (h * 31 + c.code) and 0x7fffffff
+    val k = listOf(9 to 0.085f, 7 to 0.11f, 12 to 0.07f, 6 to 0.12f, 4 to 0.16f, 8 to 0.10f)[h % 6]
+    return MorphShape(1f, k.first, k.second)
+}

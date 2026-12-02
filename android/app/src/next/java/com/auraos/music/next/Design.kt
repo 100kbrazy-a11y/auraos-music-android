@@ -24,10 +24,10 @@ object C {
     var seed by androidx.compose.runtime.mutableStateOf(Color.hsl(345f, 0.90f, 0.72f))
     private fun hue(): Float { val h = FloatArray(3); android.graphics.Color.colorToHSV(seed.toArgbCompat(), h); return h[0] }
     private fun tone(l: Float, s: Float = 0.16f) = Color.hsl(hue(), s, l)
-    val bg get() = tone(0.055f, 0.14f)
-    val surface get() = tone(0.095f)        // surfaceContainer
-    val surface2 get() = tone(0.135f)       // surfaceContainerHigh
-    val surface3 get() = tone(0.185f, 0.18f) // surfaceContainerHighest
+    val bg get() = tone(0.065f, 0.20f)
+    val surface get() = tone(0.115f, 0.20f)        // surfaceContainer
+    val surface2 get() = tone(0.155f, 0.20f)       // surfaceContainerHigh
+    val surface3 get() = tone(0.215f, 0.22f)       // surfaceContainerHighest
     val line = Color.White.copy(alpha = 0.08f)
     val text get() = tone(0.95f, 0.30f)
     val sub get() = tone(0.72f, 0.12f)

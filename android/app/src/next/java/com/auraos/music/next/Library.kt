@@ -128,7 +128,7 @@ fun ArtistsScreen() {
             if (songs.isEmpty()) item { AddMusicEmpty() }
             items(artists, key = { it.key }) { (name, l) ->
                 Row(Modifier.fillMaxWidth().press(0.98f, onLong = { Dialogs.sheet { ArtistSheet(name) } }, onDouble = { Store.toggleFavArtist(name); likeToast(name.lowercase() in Store.favArtists.value, "favorite artists") }) { Nav.open(Page.ArtistP(name)) }.padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Art(Store.artistInfo(name)?.optString("image")?.takeIf { Store.coverFile(it).exists() } ?: l.firstOrNull { it.cover.isNotEmpty() }?.cover ?: "", 56.dp, shape = CircleShape, ph = Ic.Person, phName = name)
+                    Art(Store.artistInfo(name)?.optString("image")?.takeIf { Store.coverFile(it).exists() } ?: l.firstOrNull { it.cover.isNotEmpty() }?.cover ?: "", 56.dp, shape = playfulShape(name), ph = Ic.Person, phName = name)
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { T(name, 15.sp, W700); if (name.lowercase() in favA) Icon(Ic.HeartFill, size = 14.dp, tint = accent) }
                         T(plural(l.size, "song"), 13.sp, color = C.sub)
@@ -429,7 +429,7 @@ fun SearchPage() {
                     androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         items(hitArtists, key = { it.key }) { (n, l) ->
                             Column(Modifier.width(150.dp).press(0.96f, onLong = { Dialogs.sheet { ArtistSheet(n) } }) { Nav.open(Page.ArtistP(n)) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                                Art(Store.artistInfo(n)?.optString("image")?.takeIf { Store.coverFile(it).exists() } ?: l.firstOrNull { it.cover.isNotEmpty() }?.cover ?: "", null, Modifier.fillMaxWidth(), CircleShape, Ic.Person, n)
+                                Art(Store.artistInfo(n)?.optString("image")?.takeIf { Store.coverFile(it).exists() } ?: l.firstOrNull { it.cover.isNotEmpty() }?.cover ?: "", null, Modifier.fillMaxWidth(), playfulShape(n), Ic.Person, n)
                                 T(n, 14.sp, W700, modifier = Modifier.padding(top = 8.dp)); T(plural(l.size, "song"), 13.sp, color = C.sub)
                             }
                         }

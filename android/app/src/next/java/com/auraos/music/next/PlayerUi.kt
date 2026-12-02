@@ -733,8 +733,9 @@ private fun NpControls(playSize: Dp, modifier: Modifier) {
         val ppSrc = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         val pressed by ppSrc.collectIsPressedAsState()
         val pps by animateFloatAsState(if (pressed) 0.9f else 1f, tween(200, easing = Spring), label = "pp")
-        val bg = if (style == 1) a else if (style == 2) Color.Transparent else Color.White
-        val fg = if (style == 1) C.onAccent else if (style == 2) Color.White else Color(0xFF111111)
+        // Material You: the play button is the accent (primary) colour by default, like the desktop's
+        val bg = if (style == 0 || style == 1) a else Color.Transparent
+        val fg = if (style == 2) Color.White else C.onAccent
         // like the desktop: a soft square while paused that blooms into a slowly turning cookie while it plays
         val morph by rememberMorph(st.playing); val spin by rememberSpin(st.playing)
         val shp = MorphShape(morph.coerceIn(0f, 1.2f))

@@ -75,7 +75,7 @@ fun SSlider(title: String, sub: String, value: String, v: Float, range: ClosedFl
 fun SRow(sg: SG, title: String, sub: String = "", value: String? = null, chevron: Boolean = false, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().heightIn(min = 62.dp).then(if (onClick != null) Modifier.clickable { Hap.tap(); onClick() } else Modifier).padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Box(Modifier.size(44.dp).clip(CookieShape(9, 0.07f)).background(mix(accent, 0.22f, C.surface3)), contentAlignment = Alignment.Center) { SIcon(sg, 24.dp) }
+        SIconTile(sg, 44.dp, 24.dp)
         Column(Modifier.weight(1f)) { T(title, 15.5.sp, W650); if (sub.isNotEmpty()) T(sub, 13.sp, color = C.sub, lines = 3) }
         if (value != null) T(value, 15.sp, W600, C.sub)
         if (chevron) Icon(Ic.Chevron, Modifier.rotate(-90f), 18.dp, C.sub)
