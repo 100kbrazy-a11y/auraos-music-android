@@ -277,22 +277,39 @@ object Sphere {
 
     // ------------------------------------------------------------------ moving music
 
-    private fun tidy(t: String) = t.lowercase().replace(Regex("""\s*[\(\[](feat|ft|with|remaster|official|audio|lyrics?|explicit)[^\)\]]*[\)\]]"""), "")
+    private val tidied = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private fun tidy(t: String): String = tidied[t] ?: tidyNow(t).also { if (tidied.size < 50000) tidied[t] = it }
+    private fun tidyNow(t: String) = t.lowercase().replace(Regex("""\s*[\(\[](feat|ft|with|remaster|official|audio|lyrics?|explicit)[^\)\]]*[\)\]]"""), "")
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
     private fun key(t: String, a: String) = tidy(t) + "\u0001" + tidy(primaryArtist(a))
     fun unknownArtist(a: String) = a.isBlank() || a.startsWith("Unknown", ignoreCase = true)
-    private fun sameSong(title: String, artist: String, durS: Double, oTitle: String, oArtist: String, oDurS: Double): Boolean {
-        if (tidy(title) != tidy(oTitle)) return false
-        if (key(title, artist) == key(oTitle, oArtist)) return true
+    /**
+     * Each side's songs indexed once (by tidy title + artist, and by tidy title alone for unknown artists), and rebuilt only
+     * when that library changes. Matching a song is then a lookup, not a scan of the whole library: comparing every song
+     * against every other one froze the app on big libraries when Strata Sphere opened.
+     */
+    private class Index<T>(val byKey: Map<String, T>, val byTitle: Map<String, List<T>>)
+    private fun <T> index(items: List<T>, title: (T) -> String, artist: (T) -> String) =
+        Index(items.associateBy { key(title(it), artist(it)) }.let { HashMap(it) }, items.groupBy { tidy(title(it)) })
+    @Volatile private var phoneIdx: Pair<List<Song>, Index<Song>>? = null
+    @Volatile private var compIdx: Pair<List<RSong>, Index<RSong>>? = null
+    private fun phoneIndex(): Index<Song> { val l = Store.songs.value; phoneIdx?.let { if (it.first === l) return it.second }
+        return index(l, { it.title }, { it.artist }).also { phoneIdx = l to it } }
+    private fun compIndex(): Index<RSong> { val l = library.value.songs; compIdx?.let { if (it.first === l) return it.second }
+        return index(l, { it.title }, { it.artist }).also { compIdx = l to it } }
+    private fun <T> find(ix: Index<T>, title: String, artist: String, durS: Double, oArtist: (T) -> String, oDur: (T) -> Double): T? {
+        ix.byKey[key(title, artist)]?.let { return it }
         // one side doesn't know the artist: the same title and (nearly) the same length is the same song
-        return (unknownArtist(artist) || unknownArtist(oArtist)) && durS > 0 && oDurS > 0 && kotlin.math.abs(durS - oDurS) < 3
+        return ix.byTitle[tidy(title)]?.firstOrNull { (unknownArtist(artist) || unknownArtist(oArtist(it))) && durS > 0 && oDur(it) > 0 && kotlin.math.abs(durS - oDur(it)) < 3 }
     }
-    fun onPhone(r: RSong): Song? = Store.songs.value.firstOrNull { sameSong(r.title, r.artist, r.dur, it.title, it.artist, it.durMs / 1000.0) }
-    fun onComputer(s: Song): RSong? = library.value.songs.firstOrNull { sameSong(s.title, s.artist, s.durMs / 1000.0, it.title, it.artist, it.dur) }
+    fun onPhone(r: RSong): Song? = find(phoneIndex(), r.title, r.artist, r.dur, { it.artist }, { it.durMs / 1000.0 })
+    fun onComputer(s: Song): RSong? = find(compIndex(), s.title, s.artist, s.durMs / 1000.0, { it.artist }, { it.dur })
 
     // ------------------------------------------------------------------ sharing what one side knows with the other
 
     /** the computer's cover for a song, kept on the phone, so streamed songs show their art too */
+    /** the cover for the computer's song: the phone's own copy of it if it has one, otherwise fetched from the computer and kept */
+    fun coverFor(r: RSong): String? = onPhone(r)?.cover?.takeIf { it.isNotEmpty() && Store.coverFile(it).exists() } ?: coverOf(r)
     private fun coverOf(r: RSong): String? {
         if (!r.cover) return null
         val id = "sphere-" + r.id; val f = Store.coverFile(id)
@@ -418,9 +435,12 @@ object Sphere {
                             shareLater(mine, r)
                             st.upNext.take(3).forEach { n -> if (onPhone(n) == null) scope.launch { runCatching { coverOf(n) } } }
                         }
-                        val list = (listOf(r) + st.upNext).map { onPhone(it) ?: streamed(it) }
-                        val ids = list.map { it.id }
-                        if (ids != lastIds) { Ctl.queue.value = list; lastIds = ids }
+                        val rids = listOf(r.id) + st.upNext.map { it.id }
+                        if (rids != lastIds) {   // only when the computer's queue changed: matching a whole queue is work
+                            val list = withContext(Dispatchers.Default) { (listOf(r) + st.upNext).map { onPhone(it) ?: streamed(it) } }
+                            Ctl.queue.value = list; lastIds = rids
+                        }
+                        val list = Ctl.queue.value
                         com.auraos.music.NativePlayer.state.value = com.auraos.music.NativePlayer.St(st.playing, 0, list[0].id, (livePos(st) * 1000).toLong(), (st.dur * 1000).toLong(), list.size)
                     }
                     kotlinx.coroutines.delay(250)   // the timeline ticks smoothly between the computer's updates

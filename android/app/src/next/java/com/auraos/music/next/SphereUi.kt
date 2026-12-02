@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import kotlin.math.PI
 import kotlin.math.cos
@@ -157,9 +159,11 @@ private fun Connected(comp: Sphere.Computer) {
             T(if (on) "Nothing's playing on the computer" else "Make sure Strata Music is open on the computer and both are on the same Wi-Fi", 16.sp, W650, lines = 3)
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Box(Modifier.size(92.dp).clip(CookieShape(9, 0.08f)).background(C.surface3)) {
-                    if (s.cover) AsyncImage(Sphere.coverUrl(s.id), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    else Icon(Ic.Note, Modifier.align(Alignment.Center), 36.dp, C.sub)
+                // the real album cover of what's playing there (fetched like a song is, then kept on the phone)
+                val cover by produceState<String?>(null, s.id) { value = withContext(Dispatchers.IO) { runCatching { Sphere.coverFor(s) }.getOrNull() } }
+                Box(Modifier.size(92.dp)) {
+                    if (cover != null) Art(cover!!, null, Modifier.fillMaxSize(), playfulShape(cover!!), Ic.Disc, s.album)
+                    else Box(Modifier.fillMaxSize().clip(playfulShape(s.album.ifEmpty { s.title })).background(C.surface3)) { Icon(Ic.Note, Modifier.align(Alignment.Center), 36.dp, C.sub) }
                 }
                 Column(Modifier.weight(1f)) {
                     T(s.title, 20.sp, W750, lines = 2)
@@ -206,8 +210,11 @@ private fun Connected(comp: Sphere.Computer) {
 
     // ---- syncing
     val phoneSongs by Store.songs.collectAsState()
-    val missingHere = remember(lib, phoneSongs) { lib.songs.filter { Sphere.onPhone(it) == null } }
-    val missingThere = remember(lib, phoneSongs) { if (lib.rev < 0) emptyList() else phoneSongs.filter { Sphere.onComputer(it) == null } }
+    // worked out off the main thread (a big library takes a moment), then shown
+    var missingHere by remember { mutableStateOf(emptyList<Sphere.RSong>()) }; var missingThere by remember { mutableStateOf(emptyList<Song>()) }
+    LaunchedEffect(lib, phoneSongs) { withContext(Dispatchers.Default) {
+        val h = lib.songs.filter { Sphere.onPhone(it) == null }; val t = if (lib.rev < 0) emptyList() else phoneSongs.filter { Sphere.onComputer(it) == null }
+        withContext(Dispatchers.Main) { missingHere = h; missingThere = t } } }
     Group("Sync") {
         SRow(SG.Download, "Get the computer's music", if (lib.rev < 0) "Loading the computer's library…" else if (missingHere.isEmpty()) "Everything's already on your phone" else "${plural(missingHere.size, "song")} you don't have yet",
             trailing = { if (missingHere.isNotEmpty()) Btn(if (busy == "syncing") "…" else "Get", tonal = true, enabled = busy.isEmpty()) { Sphere.downloadSongs(missingHere) } })
@@ -242,9 +249,8 @@ private fun Connected(comp: Sphere.Computer) {
         shown.forEach { r ->
             Row(Modifier.fillMaxWidth().clickable { Hap.tap(); Sphere.cmd("playSongs") { put("ids", JSONArray(found.map { it.id })); put("start", found.indexOf(r)); put("context", comp.name) } }
                 .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(C.surface3)) {
-                    if (r.cover) AsyncImage(Sphere.coverUrl(r.id), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                }
+                val rc by produceState<String?>(null, r.id) { if (r.cover) value = withContext(Dispatchers.IO) { runCatching { Sphere.coverFor(r) }.getOrNull() } }
+                Art(rc ?: "", 46.dp, phName = r.album.ifEmpty { r.title })
                 Column(Modifier.weight(1f)) {
                     T(r.title, 15.sp, if (st.song?.id == r.id) W750 else W600, if (st.song?.id == r.id) a else C.text)
                     T(r.artist, 13.sp, color = C.sub)
