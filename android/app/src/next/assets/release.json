@@ -2,6 +2,18 @@
  "format": "Version numbers are MAJOR.MINOR.PATCH (big redesign . new features . fixes). Every update has a name. Newest first. Bump this file to ship an update.",
  "releases": [
   {
+   "version": "2.26.0",
+   "name": "The Together Update",
+   "date": "2026-12-02",
+   "notes": [
+    "Every cover has its own playful Material You shape (cookies, clovers, flowers and more): albums, songs, playlists, the mini player and the big player cover. An album keeps the same shape everywhere, and its scallops puff up while you press it. The old shapes are still in Settings.",
+    "Strata Sphere: songs from the computer now show their covers on the phone, whether you're listening on the phone or watching the computer play.",
+    "A song the other device already has starts playing at once: nothing is sent, and songs are now recognised even when their titles are written a little differently.",
+    "When one device doesn't know a song's artist (Unknown Artist) or album, it takes it from the other. Missing covers and artist pictures are shared both ways too.",
+    "Lyrics stay in sync across devices: the phone checks how far apart the two clocks are and follows the computer's timeline exactly while the computer plays."
+   ]
+  },
+  {
    "version": "2.25.1",
    "name": "The Shapes Update",
    "date": "2026-12-02",

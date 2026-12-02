@@ -58,7 +58,7 @@ object Cfg {
     val vizHeight = F("cfgVizH", 0.58f)
     val vizBars = I("cfgVizBars", 40)
     val coverSwipe = I("cfgCoverSwipe", 1)     // swiping the cover: skips songs · changes pages (lyrics / artist)
-    val coverShape = I("cfgCoverShape", 0)     // rounded · circle · sharp
+    val coverShape = I("cfgCoverShape", 3)     // rounded · circle · sharp · Material You (its own playful shape)
     val coverRadius = F("cfgCoverR", 22f)
     val coverSize = F("cfgCoverSz", 1f)
     val lyricSize = F("cfgLySize", 27f)
@@ -159,7 +159,7 @@ object PlayerLayout {
 fun artShapeDefault(): androidx.compose.ui.graphics.Shape = when (Cfg.artShape.use()) {
     1 -> CircleShape
     2 -> androidx.compose.ui.graphics.RectangleShape
-    3 -> Squircle
+    3 -> RoundedCornerShape(16.dp)   // (Art swaps in each cover's own playful shape)
     else -> RoundedCornerShape(Cfg.artRadius.use().dp)
 }
 

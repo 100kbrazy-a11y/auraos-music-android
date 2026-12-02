@@ -284,7 +284,7 @@ private fun PlayerPreview() {
     val r = RoundedCornerShape(Cfg.cardRadius.use().dp)
     Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp).fillMaxWidth().clip(r).background(C.surface).border(1.dp, Color.White.copy(alpha = 0.06f), r).padding(16.dp)) {
         if (0 !in hidden || 1 !in hidden) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (0 !in hidden) Box(Modifier.size(64.dp).clip(when (cShape) { 1 -> CircleShape; 2 -> androidx.compose.ui.graphics.RectangleShape; else -> RoundedCornerShape((Cfg.coverRadius.use() * 0.45f).dp) }).background(mix(a, 0.30f, C.surface3)), contentAlignment = Alignment.Center) { Icon(Ic.Note, size = 28.dp, tint = a) }
+            if (0 !in hidden) Box(Modifier.size(64.dp).clip(when (cShape) { 1 -> CircleShape; 2 -> androidx.compose.ui.graphics.RectangleShape; 3 -> playfulShape("preview"); else -> RoundedCornerShape((Cfg.coverRadius.use() * 0.45f).dp) }).background(mix(a, 0.30f, C.surface3)), contentAlignment = Alignment.Center) { Icon(Ic.Note, size = 28.dp, tint = a) }
             if (1 !in hidden) Column(Modifier.weight(1f), horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start) { T("Song Title", 18.sp, W800); T("Artist Name", 14.sp, color = C.sub) }
         }
         if (2 !in hidden) {
@@ -339,7 +339,7 @@ private fun playerBlocks(): List<@Composable () -> Unit> = listOf(
     {
         Group("Cover") {
             val shape = Cfg.coverShape.use()
-            SChoice("Cover shape", listOf("Rounded", "Circle", "Sharp"), shape) { Cfg.coverShape.set(it) }
+            SChoice("Cover shape", listOf("Rounded", "Circle", "Sharp", "Material You"), shape) { Cfg.coverShape.set(it) }
             SChoice("Swiping the cover", listOf("Skips songs", "Changes pages"), Cfg.coverSwipe.use()) { Cfg.coverSwipe.set(it) }
             if (shape == 0) { val r = Cfg.coverRadius.use(); SSlider("Corner roundness", "", "${r.toInt()} dp", r, 0f..48f, 2f) { Cfg.coverRadius.set(it) } }
             val sz = Cfg.coverSize.use()

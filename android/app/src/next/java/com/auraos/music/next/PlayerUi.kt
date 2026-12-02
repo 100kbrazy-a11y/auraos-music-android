@@ -641,7 +641,7 @@ private fun FadeIn(ms: Int, content: @Composable BoxScope.() -> Unit) {
 private fun NpCover(s: Song, hideCover: Boolean, maxSide: Dp, swipeToPages: Boolean = false) {
     val st by NativePlayer.state.collectAsState()
     val shape = Cfg.coverShape.use(); val rad = Cfg.coverRadius.use(); val csz = Cfg.coverSize.use()
-    val cs: Shape = when (shape) { 1 -> CircleShape; 2 -> RoundedCornerShape(2.dp); else -> RoundedCornerShape(rad.dp) }
+    val cs: Shape = when (shape) { 1 -> CircleShape; 2 -> RoundedCornerShape(2.dp); 3 -> playfulShape(s.cover.ifEmpty { s.album.ifEmpty { s.title } }); else -> RoundedCornerShape(rad.dp) }
     var heart by remember { mutableStateOf(false) }
     val heartA by animateFloatAsState(if (heart) 1f else 0f, tween(if (heart) 140 else 650), label = "h", finishedListener = { if (heart) heart = false })
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

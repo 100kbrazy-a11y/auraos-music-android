@@ -130,12 +130,11 @@ fun WavyTrack(frac: Float, playing: Boolean, color: Color, track: Color, thickne
     }
 }
 
-/** the desktop's playful shapes for artists: each name always gets the same cookie, clover or flower */
-fun playfulShape(name: String): Shape {
-    var h = 0; for (c in name) h = (h * 31 + c.code) and 0x7fffffff
-    val k = listOf(9 to 0.085f, 7 to 0.11f, 12 to 0.07f, 6 to 0.12f, 4 to 0.16f, 8 to 0.10f)[h % 6]
-    return MorphShape(1f, k.first, k.second)
-}
+/** the playful shapes, as (scallops, depth): cookies, clovers, flowers and softer bursts */
+private val PLAYFUL = listOf(9 to 0.085f, 7 to 0.11f, 12 to 0.07f, 6 to 0.12f, 4 to 0.16f, 8 to 0.10f, 5 to 0.13f, 10 to 0.08f, 3 to 0.18f, 14 to 0.055f)
+fun playfulOf(key: String): Pair<Int, Float> { var h = 0; for (c in key) h = (h * 31 + c.code) and 0x7fffffff; return PLAYFUL[h % PLAYFUL.size] }
+/** every cover, artist and playlist gets its own playful shape, always the same one for the same thing */
+fun playfulShape(key: String, puff: Float = 0f): Shape { val (b, d) = playfulOf(key); return MorphShape(1f, b, d * (1f + puff)) }
 
 /** the desktop's album cover: a soft square (squircle) */
 val Squircle: Shape = MorphShape(0f)
@@ -151,9 +150,9 @@ fun Modifier.watchHeld(held: MutableState<Boolean>): Modifier = this.pointerInpu
     }
 }
 
-/** an album cover the desktop way: a squircle that blooms into a 12-scallop cookie while you press it */
+/** an album cover: its own playful shape, whose scallops puff up while you press it */
 @Composable
 fun AlbumArt(cover: String, phName: String, modifier: Modifier = Modifier, held: Boolean) {
     val m by animateFloatAsState(if (held && Prefs.motion.value) 1f else 0f, Motion.spatialSlow(), label = "bloom")
-    Art(cover, null, modifier, MorphShape(m.coerceIn(0f, 1.2f), 12, 0.06f), Ic.Disc, phName)
+    Art(cover, null, modifier, if (Cfg.artShape.use() == 3) playfulShape(cover.ifEmpty { phName }, 0.8f * m) else artShapeDefault(), Ic.Disc, phName)
 }

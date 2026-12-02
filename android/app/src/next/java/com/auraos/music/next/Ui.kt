@@ -395,7 +395,10 @@ private var swN = 0
 /** cover art, or the placeholder: a gradient of a colour from the name with a note / disc / person */
 @Composable
 fun Art(cover: String, size: Dp?, modifier: Modifier = Modifier, shape: Shape = artShapeDefault(), ph: Ic = Ic.Note, phName: String = "", square: Boolean = true) {
-    val m = (if (size != null) modifier.size(size) else if (square) modifier.aspectRatio(1f) else modifier).clip(shape)
+    // Material You (the default): every cover gets its own playful shape, the same one wherever that album shows up.
+    // Shapes already chosen on purpose (an artist's, a pressed album's) and full-width photos keep theirs.
+    val shp = if (square && shape !is MorphShape && Cfg.artShape.use() == 3) playfulShape(cover.ifEmpty { phName }) else shape
+    val m = (if (size != null) modifier.size(size) else if (square) modifier.aspectRatio(1f) else modifier).clip(shp)
     val f = if (cover.isNotEmpty()) Store.coverFile(cover) else null
     if (f != null && f.exists()) {
         val ctx = LocalContext.current

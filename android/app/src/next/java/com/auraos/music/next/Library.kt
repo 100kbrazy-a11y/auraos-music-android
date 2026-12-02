@@ -209,7 +209,7 @@ fun Tinted(cover: String, content: @Composable () -> Unit) {
 fun Hero(cover: String, phName: String, title: String, by: String?, info: String, round: Boolean = false, onBy: () -> Unit = {}, acts: @Composable RowScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         // the desktop's shapes: an artist gets their own playful shape, an album a soft squircle
-        val shp = if (round) playfulShape(title) else Squircle
+        val shp = if (round) playfulShape(title) else if (Cfg.artShape.use() == 3) playfulShape(cover.ifEmpty { phName }) else artShapeDefault()
         Box(Modifier.fillMaxWidth(0.64f).widthIn(max = 280.dp)) {
             Art(cover, null, Modifier.fillMaxWidth(), shp, if (round) Ic.Person else Ic.Disc, phName)
         }
@@ -420,7 +420,7 @@ fun SearchPage() {
                     androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         items(hitSongs, key = { it.id }) { s ->
                             Column(Modifier.width(150.dp).press(0.96f) { Ctl.play(ctx, hitSongs, hitSongs.indexOf(s), "Search") }) {
-                                Art(s.cover, null, Modifier.fillMaxWidth(), Squircle, phName = s.album); T(s.title, 14.sp, W700, modifier = Modifier.padding(top = 8.dp)); T(s.artist, 13.sp, color = C.sub)
+                                Art(s.cover, null, Modifier.fillMaxWidth(), phName = s.album); T(s.title, 14.sp, W700, modifier = Modifier.padding(top = 8.dp)); T(s.artist, 13.sp, color = C.sub)
                             }
                         }
                     }

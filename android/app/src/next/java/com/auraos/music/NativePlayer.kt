@@ -27,7 +27,7 @@ object NativePlayer {
     val state = MutableStateFlow(St())
     /** set while another device is playing (Strata Sphere): the player shows and controls that device, not this phone */
     @Volatile var mirror: MirrorCtl? = null
-    interface MirrorCtl { fun toggle(); fun next(); fun prev(); fun seek(ms: Long) }
+    interface MirrorCtl { fun toggle(); fun next(); fun prev(); fun seek(ms: Long); fun pos(): Long }
     val errors = MutableSharedFlow<String>(extraBufferCapacity = 4)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var started = false
@@ -145,5 +145,6 @@ object NativePlayer {
         s.setQueue(items.map { AuraPlaybackService.item(ctx.applicationContext, it) }, index, posMs, play, keep)
     }
     /** where the song really is (the player counts from the cut start) */
-    fun livePos(): Long = AuraPlaybackService.instance?.position() ?: state.value.pos
+    /** where the song is now; while another device plays, where it is on that device (on its clock) */
+    fun livePos(): Long = mirror?.pos() ?: AuraPlaybackService.instance?.position() ?: state.value.pos
 }
