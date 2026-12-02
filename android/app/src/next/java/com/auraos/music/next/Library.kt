@@ -233,8 +233,8 @@ fun AlbumPage(key: String) {
         LazyColumn(state = ls, contentPadding = PaddingValues(top = topPad(), bottom = LocalBottom.current)) {
             item {
                 Hero(a.cover?.cover ?: "", a.title, a.title, a.artist, listOf(a.year, plural(a.songs.size, "song"), fmtLong(a.durMs)).filter { it.isNotBlank() }.joinToString(" · "), onBy = { Nav.open(Page.ArtistP(a.artist)) }) {
-                    Btn("Play", Ic.Play, modifier = Modifier.widthIn(min = 130.dp)) { Ctl.play(ctx, a.songs, 0, a.title, false) }
-                    Btn("Shuffle", Ic.Shuffle, tonal = true, modifier = Modifier.widthIn(min = 130.dp)) { Ctl.shuffleAll(ctx, a.songs, a.title) }
+                    Btn("Play", Ic.Play, modifier = Modifier.widthIn(min = 130.dp), onLong = { PlayOn.ask(ctx, PlayOn.albumKind(a), a.title, a.songs, false) }) { Ctl.play(ctx, a.songs, 0, a.title, false) }
+                    Btn("Shuffle", Ic.Shuffle, tonal = true, modifier = Modifier.widthIn(min = 130.dp), onLong = { PlayOn.ask(ctx, PlayOn.albumKind(a), a.title, a.songs, true) }) { Ctl.shuffleAll(ctx, a.songs, a.title) }
                 }
             }
             var lastDisc = -1
@@ -278,7 +278,7 @@ fun ArtistPage(name: String) {
                 }
                 T("${plural(mine.size, "song")} · ${plural(own.size, "album")}", 13.sp, color = C.sub, modifier = Modifier.padding(start = 18.dp, bottom = 14.dp))
                 Row(Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Btn("Shuffle", Ic.Shuffle, modifier = Modifier.weight(1f)) { Ctl.shuffleAll(ctx, mine, name) }
+                    Btn("Shuffle", Ic.Shuffle, modifier = Modifier.weight(1f), onLong = { PlayOn.ask(ctx, "artist", name, mine, true) }) { Ctl.shuffleAll(ctx, mine, name) }
                     Btn("Radio", Ic.Spark, tonal = true, modifier = Modifier.weight(1f)) { Radio.artist(ctx, name, mine) }
                 }
                 Shelf("Songs") {}
@@ -317,8 +317,8 @@ fun PlaylistPage(name: String) {
         LazyColumn(state = ls, contentPadding = PaddingValues(top = topPad(), bottom = LocalBottom.current)) {
             item {
                 Hero(cover, name, name, null, "${plural(list.size, "song")} · ${fmtLong(list.sumOf { it.durMs })}") {
-                    Btn("Play", Ic.Play, modifier = Modifier.widthIn(min = 130.dp), enabled = list.isNotEmpty()) { Ctl.play(ctx, list, 0, name, false) }
-                    Btn("Shuffle", Ic.Shuffle, tonal = true, modifier = Modifier.widthIn(min = 130.dp), enabled = list.isNotEmpty()) { Ctl.shuffleAll(ctx, list, name) }
+                    Btn("Play", Ic.Play, modifier = Modifier.widthIn(min = 130.dp), enabled = list.isNotEmpty(), onLong = { PlayOn.ask(ctx, "playlist", name, list, false) }) { Ctl.play(ctx, list, 0, name, false) }
+                    Btn("Shuffle", Ic.Shuffle, tonal = true, modifier = Modifier.widthIn(min = 130.dp), enabled = list.isNotEmpty(), onLong = { PlayOn.ask(ctx, "playlist", name, list, true) }) { Ctl.shuffleAll(ctx, list, name) }
                 }
                 if (list.isEmpty()) T("Empty. Use ⋮ › Add to Playlist on any song.", 15.sp, color = C.sub, align = TextAlign.Center, lines = 2, modifier = Modifier.fillMaxWidth().padding(24.dp))
             }

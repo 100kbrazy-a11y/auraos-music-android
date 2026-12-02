@@ -926,8 +926,8 @@ private fun NpArtistPage(s: Song, onClose: () -> Unit, go: (Int) -> Unit) {
         T(name, 30.sp, W800, spacing = (-0.5).sp, lines = 2, align = TextAlign.Center, modifier = Modifier.padding(top = 18.dp))
         T("${plural(mine.size, "song")} · ${plural(albums.size, "album")} · ${fmtLong(mine.sumOf { it.durMs })}", 14.sp, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Btn("Play", Ic.Play, modifier = Modifier.weight(1f)) { Ctl.play(ctx, mine.sortedBy { it.title }, 0, name, false) }
-            Btn("Shuffle", Ic.Shuffle, tonal = true, modifier = Modifier.weight(1f)) { Ctl.shuffleAll(ctx, mine, name) }
+            Btn("Play", Ic.Play, modifier = Modifier.weight(1f), onLong = { PlayOn.ask(ctx, "artist", name, mine.sortedBy { it.title }, false) }) { Ctl.play(ctx, mine.sortedBy { it.title }, 0, name, false) }
+            Btn("Shuffle", Ic.Shuffle, tonal = true, modifier = Modifier.weight(1f), onLong = { PlayOn.ask(ctx, "artist", name, mine, true) }) { Ctl.shuffleAll(ctx, mine, name) }
         }
         Spacer(Modifier.height(10.dp))
         Btn("Open Artist Page", tonal = true, modifier = Modifier.fillMaxWidth()) { onClose(); Nav.open(Page.ArtistP(name)) }

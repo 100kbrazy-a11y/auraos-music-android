@@ -49,6 +49,7 @@ go set:vizpause 1; go player 2; go toggle 3; shot 23-vizpaused; go toggle 2; go 
 go set:full 1; go tab:0 3; shot 24-fullscreen; go set:full 1
 go section:sphere 6; shot 25-sphere
 go tab:0 2; go set:remote 4; shot 28-remote-mini; go player 4; shot 29-remote-player; go set:local 3; shot 30-local-again
+go set:remote 2; go set:playon 3; shot 31-playon; go set:local 2
 go section:playback 3; shot 26-playback
 go section:colors 3; shot 27-colors
 pidof_app=$(adb shell pidof $P); echo "APP PID after tests: ${pidof_app:-DEAD}"

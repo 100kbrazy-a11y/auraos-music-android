@@ -298,14 +298,14 @@ fun Tools(filter: (() -> Unit)? = null, sortTab: Int? = null) {
 
 /** .btn (accent) / .btn.tonal */
 @Composable
-fun Btn(text: String, ic: Ic? = null, tonal: Boolean = false, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+fun Btn(text: String, ic: Ic? = null, tonal: Boolean = false, modifier: Modifier = Modifier, enabled: Boolean = true, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
     val a = accent
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val down by src.collectIsPressedAsState()
     val r by animateDpAsState(if (down) 12.dp else 24.dp, Motion.spatialFast(), label = "btnr")   // the corners squeeze in while pressed, then spring back
     val sc by animateFloatAsState(if (down) 0.96f else 1f, Motion.spatialFast(), label = "btns")
     Row(modifier.height(48.dp).alpha(if (enabled) 1f else 0.5f).scale(sc).clip(RoundedCornerShape(r)).background(if (tonal) mix(a, 0.26f, C.surface3) else a)
-        .clickable(src, null, enabled = enabled) { Hap.tap(); onClick() }.padding(horizontal = 22.dp),
+        .combinedClickable(src, null, enabled = enabled, onLongClick = onLong?.let { f -> { Hap.press(); f() } }) { Hap.tap(); onClick() }.padding(horizontal = 22.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         val fg = if (tonal) C.text else C.onAccent
         if (ic != null) { Icon(ic, size = 20.dp, tint = fg); Spacer(Modifier.width(8.dp)) }
@@ -439,8 +439,8 @@ fun Plays(list: List<Song>, label: String, info: String? = null) {
     Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 10.dp)) {
         if (info != null) T(info, 13.sp, color = C.sub, modifier = Modifier.padding(start = 2.dp, end = 2.dp, bottom = 10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Btn("Play", Ic.Play, modifier = Modifier.weight(1f), enabled = list.isNotEmpty()) { Ctl.play(ctx, list, 0, label, false) }
-            Btn("Shuffle", Ic.Shuffle, tonal = true, modifier = Modifier.weight(1f), enabled = list.isNotEmpty()) { Ctl.shuffleAll(ctx, list, label) }
+            Btn("Play", Ic.Play, modifier = Modifier.weight(1f), enabled = list.isNotEmpty(), onLong = { PlayOn.ask(ctx, null, label, list, false) }) { Ctl.play(ctx, list, 0, label, false) }
+            Btn("Shuffle", Ic.Shuffle, tonal = true, modifier = Modifier.weight(1f), enabled = list.isNotEmpty(), onLong = { PlayOn.ask(ctx, null, label, list, true) }) { Ctl.shuffleAll(ctx, list, label) }
         }
     }
 }
@@ -516,6 +516,7 @@ fun SongSheet(s: Song, playlist: String? = null) {
     SheetScroll {
         SheetHead(s.cover, s.title, listOf(s.artist, s.album).filter { it.isNotBlank() }.joinToString(" · "), s.album)
         Act(Ic.PlayNext, "Play Next") { Ctl.playNext(ctx, listOf(s)) }
+        Act(Ic.Computer, "Play on…") { PlayOn.ask(ctx, "song", s.title, listOf(s), false) }
         Act(Ic.AddQ, "Add to Queue") { Ctl.addToQueue(ctx, listOf(s)) }
         Act(Ic.Search, "Look Up Song Info…") { Dialogs.sheet { LookupSong(s) } }
         Act(Ic.Select, "Select Songs") { Sel.ids.clear(); Sel.ids.add(s.id) }
@@ -804,4 +805,49 @@ fun SelectionBar() {
 
 suspend fun sharePack(ctx: Context, title: String, songs: List<Song>, playlist: String?) {
     try { val f = Packs.build(title, songs, playlist); Packs.share(ctx, f) } catch (e: Exception) { Store.busy.value = ""; Toasts.show("Couldn't make the pack: ${e.message}") }
+}
+
+
+/**
+ * Hold Play or Shuffle anywhere: "Select a device to play the album "X" on", with this phone and the paired computer,
+ * and Cancel at the bottom.
+ */
+object PlayOn {
+    /** [kind]: song, artist, album, EP or playlist (null for a list such as Favorites) */
+    fun ask(ctx: android.content.Context, kind: String?, title: String, list: List<Song>, shuffle: Boolean) {
+        if (list.isEmpty()) return
+        val what = if (kind == null) "“$title”" else "the $kind “$title”"
+        Dialogs.show { Picker(ctx, "Select a device to ${if (shuffle) "shuffle" else "play"} $what on", title, list, shuffle) }
+    }
+    /** "album", or "EP" for a short one (2 to 6 songs) */
+    fun albumKind(a: Album) = if (a.songs.size in 2..6) "EP" else "album"
+
+    @Composable
+    private fun Picker(ctx: android.content.Context, msg: String, label: String, list: List<Song>, shuffle: Boolean) {
+        val comp by Sphere.computer.collectAsState(); val online by Sphere.online.collectAsState(); val there by Sphere.remote.collectAsState()
+        DTitle(if (shuffle) "Shuffle on…" else "Play on…"); DText(msg)
+        Device(Ic.Phone, "This phone", if (!there) "Playing here" else null) {
+            Dialogs.close()
+            Sphere.setRemote(false)   // from now on, music plays here again
+            if (shuffle) Ctl.shuffleAll(ctx, list, label) else Ctl.play(ctx, list, 0, label, false)
+        }
+        val c = comp
+        if (c != null) Device(Ic.Computer, c.name, when { there -> "Playing here"; online -> "Strata Sphere"; else -> "Strata Sphere · may be asleep" }) {
+            Dialogs.close()
+            val l = if (shuffle) list.shuffled() else list
+            Sphere.playThere(l, 0)
+        } else T("Pair a computer in Settings › Strata Sphere to play there too.", 13.sp, color = C.sub, lines = 3, modifier = Modifier.padding(top = 6.dp))
+        Box(Modifier.fillMaxWidth().padding(top = 16.dp).height(48.dp).clip(RoundedCornerShape(24.dp)).background(C.surface3).clickable { Dialogs.close() }, contentAlignment = Alignment.Center) {
+            T("Cancel", 15.sp, W700)
+        }
+    }
+
+    @Composable
+    private fun Device(ic: Ic, name: String, sub: String?, onClick: () -> Unit) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(20.dp)).background(C.surface2).clickable { Hap.tap(); onClick() }.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.size(44.dp).clip(playfulShape(name)).background(C.container), contentAlignment = Alignment.Center) { Icon(ic, size = 22.dp, tint = C.onContainer) }
+            Column(Modifier.weight(1f)) { T(name, 16.sp, W700); if (sub != null) T(sub, 13.sp, color = if (sub == "Playing here") accent else C.sub) }
+        }
+    }
 }
