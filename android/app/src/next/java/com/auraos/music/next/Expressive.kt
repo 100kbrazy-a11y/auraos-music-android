@@ -56,7 +56,7 @@ class MorphShape(private val t: Float, private val bumps: Int = 9, private val d
 
 /** the morph factor for the play button: it overshoots a little and settles, like the desktop's spring */
 @Composable
-fun rememberMorph(on: Boolean): State<Float> = animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.45f, stiffness = 90f), label = "morph")
+fun rememberMorph(on: Boolean): State<Float> = animateFloatAsState(if (on) 1f else 0f, Motion.spatialSlow(), label = "morph")
 
 /** a slow quarter turn per few seconds while [on] (Motion Effects permitting) */
 @Composable
@@ -107,7 +107,7 @@ fun ShapesBg(modifier: Modifier = Modifier, count: Int = 6, strength: Float = 0.
 @Composable
 fun WavyTrack(frac: Float, playing: Boolean, color: Color, track: Color, thickness: Dp, modifier: Modifier = Modifier) {
     val motion by Prefs.motion.collectAsState()
-    val amp by animateFloatAsState(if (playing && motion) 1f else 0f, tween(450, easing = FastOutSlowInEasing), label = "amp")
+    val amp by animateFloatAsState(if (playing && motion) 1f else 0f, Motion.move(450), label = "amp")
     val t = rememberInfiniteTransition(label = "wave")
     val phase by t.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "phase")
     Canvas(modifier) {

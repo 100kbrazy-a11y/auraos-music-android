@@ -148,7 +148,7 @@ fun Dock(cur: Song?, tab: Int, onTab: (Int) -> Unit, onOpen: () -> Unit) {
     val tint = mix(a, 0.10f, Color(0xFF1A1A20)).copy(alpha = 0.40f)
     val r = Cfg.dockRadius.use().dp
     // the corners ease (never snap) between "one bubble" and "tabs on their own"
-    val joinBase by animateDpAsState(if (cur != null && (!away || landing)) 0.dp else r, tween(260, easing = FastOutSlowInEasing), label = "join")
+    val joinBase by animateDpAsState(if (cur != null && (!away || landing)) 0.dp else r, Motion.move(260), label = "join")
     // the tug: only the media bar lifts (resisting), the tabs stay put, so a gap opens between them and their corners round off
     val tugPx = Morph.tug.value
     val sep = smooth(0.12f, 0.7f, (tugPx / with(LocalDensity.current) { 20.dp.toPx() }).coerceIn(0f, 1f))
@@ -156,7 +156,7 @@ fun Dock(cur: Song?, tab: Int, onTab: (Int) -> Unit, onOpen: () -> Unit) {
     val miniBottom = r * sep
     val dockA = if (Morph.closing) 1f - smooth(Morph.fDock, Morph.fDock + 0.3f, fv) else 1f - smooth(0.05f, 0.45f, fv)
     val sheetUp = Dialogs.cur.value != null && Dialogs.isSheet.value
-    val fade by animateFloatAsState(if (sheetUp) 0f else 1f, tween(200), label = "dockfade")
+    val fade by animateFloatAsState(if (sheetUp) 0f else 1f, Motion.effects(), label = "dockfade")
     // the tab bar sinks, fades and leaves the screen while the media bar is pulled up (and as the player rises); on the way back down it returns once the panel is nearly the bar again
     val leave = if (Morph.closing) smooth(Morph.fDock, Morph.fDock + 0.12f, fv) else maxOf(Morph.pull.value, smooth(0f, 0.3f, fv))
     val navPx = WindowInsets.navigationBars.getBottom(LocalDensity.current)
@@ -212,15 +212,15 @@ object Morph {
     fun toDock() {
         closing = true
         scope?.launch {
-            if (origin != Rect.Zero) f.animateTo(0f, tween(460, easing = Ease))      // back into the little square it grew from
-            else { f.animateTo(fDock, tween(420, easing = Ease)); f.snapTo(0f) }
+            if (origin != Rect.Zero) f.animateTo(0f, Motion.exit(360))      // back into the little square it grew from
+            else { f.animateTo(fDock, Motion.exit(320)); f.snapTo(0f) }
             closing = false; origin = Rect.Zero; pull.snapTo(0f)
         }
     }
     /** set by the app's screen: animations need its frame clock (a plain MainScope crashes) */
     var scope: kotlinx.coroutines.CoroutineScope? = null
     fun snap(v: Float) { scope?.launch { f.snapTo(v.coerceIn(0f, 1f)) } }
-    fun to(v: Float) { scope?.launch { f.animateTo(v, if (v > 0.5f) OpenSpring else tween(380, easing = Ease)) } }
+    fun to(v: Float) { scope?.launch { f.animateTo(v, if (v > 0.5f) OpenSpring else Motion.exit(320)) } }
     /** a tap: a little tug, then the glass panel slides up and opens */
     fun tapOpen(fromSquare: Boolean = false) {
         origin = if (fromSquare && sq != Rect.Zero) sq else Rect.Zero
@@ -258,10 +258,10 @@ fun SongSwiper(modifier: Modifier, gap: Dp = 16.dp, onDouble: (() -> Unit)? = nu
                         val t = w * 0.25f
                         // the full player's cover swings off on a curve (it tilts and shrinks as it goes, the next one swings in)
                         val sp = if (curve) w * 1.15f else w + g
-                        val spec = if (curve) tween<Float>(520, easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)) else tween(220, easing = FastOutSlowInEasing)
+                        val spec = if (curve) Motion.move<Float>(340) else Motion.move(200)
                         if (dx.value < -t && hasNext) { Hap.tap(); dx.animateTo(-sp, spec); NativePlayer.jump(if (idx + 1 < size) idx + 1 else 0) }
                         else if (dx.value > t && hasPrev) { Hap.tap(); dx.animateTo(sp, spec); NativePlayer.jump(if (idx > 0) idx - 1 else size - 1) }
-                        else { dx.animateTo(0f, spring(0.75f, 400f)); return@launch }
+                        else { dx.animateTo(0f, Motion.spatial()); return@launch }
                         delay(900); if (dx.value != 0f) dx.snapTo(0f)          // in case the player didn't move
                     }
                 },
@@ -477,7 +477,7 @@ private fun Tabs(tab: Int, onTab: (Int) -> Unit) {
     val direct = drag != null || follow
     val target = drag ?: if (follow) pagePos * cell else tab * cell
     val ax = remember { Animatable(0f) }
-    LaunchedEffect(target, direct, cell) { if (direct || cell == 0f) ax.snapTo(target) else ax.animateTo(target, if (liquid) spring(0.55f, 300f) else spring(0.72f, 420f)) }
+    LaunchedEffect(target, direct, cell) { if (direct || cell == 0f) ax.snapTo(target) else ax.animateTo(target, Motion.spatialFast()) }
     val x = if (direct) target else ax.value          // no animation step in between while it's under your finger: zero lag
     // liquid: the bubble stretches in the direction it moves (and squashes a little), then wobbles back into shape
     var vel by remember { mutableStateOf(0f) }
@@ -499,7 +499,7 @@ private fun Tabs(tab: Int, onTab: (Int) -> Unit) {
         Row(Modifier.fillMaxSize()) {
             order.map { TabsCfg.NAMES[it] to TabsCfg.ICONS[it] }.forEachIndexed { i, (label, ic) ->
                 val on = (hv ?: tab) == i
-                val sc by animateFloatAsState(if (on) 1.08f else 1f, tween(350, easing = Spring), label = "t$i")
+                val sc by animateFloatAsState(if (on) 1.08f else 1f, Motion.spatialFast(), label = "t$i")
                 Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
                     Box(Modifier.height(28.dp).scale(sc), contentAlignment = Alignment.Center) { Icon(ic, tint = if (on) a else C.sub) }
                     if (Cfg.tabLabels.use()) T(label, 10.5.sp, W650, if (on) C.text else C.sub)
@@ -597,7 +597,7 @@ fun FullPlayer(s: Song, fade: () -> Float, hideCover: Boolean, onClose: () -> Un
         else if (bgStyle == 2) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(mix(a, 0.5f, Color.Black), mix(a, 0.2f, Color.Black), Color(0xFF08080A)))))
         else if (blurred) {
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(mix(a, 0.45f, Color.Black), mix(a, 0.18f, Color.Black), Color(0xFF08080A)))))
-            val imgA by animateFloatAsState(if (ready) 1f else 0f, tween(320), label = "bgimg")
+            val imgA by animateFloatAsState(if (ready) 1f else 0f, Motion.enter(320), label = "bgimg")
             if (ready && f != null && Build.VERSION.SDK_INT >= 31) AsyncImage(f, null, Modifier.fillMaxSize().scale(1.4f).blur(60.dp).graphicsLayer { alpha = imgA }, contentScale = ContentScale.Crop,
                 colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.6f) }.also { it.timesAssign(ColorMatrix(floatArrayOf(0.55f, 0f, 0f, 0f, 0f, 0f, 0.55f, 0f, 0f, 0f, 0f, 0f, 0.55f, 0f, 0f, 0f, 0f, 0f, 1f, 0f))) }))
             else Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(mix(a, 0.45f, Color.Black), mix(a, 0.18f, Color.Black), Color(0xFF08080A)))))
@@ -613,7 +613,7 @@ fun FullPlayer(s: Song, fade: () -> Float, hideCover: Boolean, onClose: () -> Un
         }
         if (ready && live && (vizStyle != 4 || observe)) FadeIn(700) {
             val hf by animateFloatAsState(if (observe) 0.8f else Cfg.vizHeight.use(), spring(0.85f, 140f), label = "vizh")
-            val boost by animateFloatAsState(if (observe) 1f else 0f, tween(320), label = "vizb")
+            val boost by animateFloatAsState(if (observe) 1f else 0f, Motion.effects(), label = "vizb")
             VizBg(levels, if (Cfg.vizColor.use() == 1) (c1) else a, Modifier.fillMaxWidth().fillMaxHeight(hf).align(Alignment.BottomCenter), boost)
         }
       }
@@ -642,7 +642,7 @@ private fun NpCover(s: Song, hideCover: Boolean, maxSide: Dp, swipeToPages: Bool
         val side = minOf(maxWidth, maxHeight, maxSide) * csz
         // tap the cover: it turns over to show the song's info (tap again, or skip, to turn it back)
         var flipped by remember(s.id) { mutableStateOf(false) }
-        val rot by animateFloatAsState(if (flipped) 180f else 0f, spring(0.72f, 160f), label = "flip")
+        val rot by animateFloatAsState(if (flipped) 180f else 0f, Motion.spatialSlow(), label = "flip")
         val dens = LocalDensity.current.density
         Box(Modifier.size(side).graphicsLayer { alpha = if (hideCover) 0f else 1f; val k = if (st.playing) 1f else 0.92f; scaleX = k; scaleY = k; rotationY = rot; cameraDistance = 14f * dens }, contentAlignment = Alignment.Center) {
             val plain = swipeToPages && Cfg.coverSwipe.use() == 1
@@ -696,7 +696,7 @@ private fun NpSeek(inline: Boolean) {
     val frac = if (st.dur > 0) (st.pos.toFloat() / st.dur).coerceIn(0f, 1f) else 0f
     val shown = drag ?: frac
     var sw by remember { mutableStateOf(1f) }
-    val th by animateFloatAsState(if (drag != null) 1.8f else 1f, tween(150), label = "th")
+    val th by animateFloatAsState(if (drag != null) 1.8f else 1f, Motion.spatialFast(), label = "th")
     val track: @Composable (Modifier) -> Unit = { m ->
         Box(m.height(34.dp).onSizeChanged { sw = it.width.toFloat() }
             .pointerInput(st.dur) {
@@ -732,7 +732,7 @@ private fun NpControls(playSize: Dp, modifier: Modifier) {
         IB(Ic.Prev, size = 28.dp) { NativePlayer.prev() }
         val ppSrc = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         val pressed by ppSrc.collectIsPressedAsState()
-        val pps by animateFloatAsState(if (pressed) 0.9f else 1f, tween(200, easing = Spring), label = "pp")
+        val pps by animateFloatAsState(if (pressed) 0.9f else 1f, Motion.spatialFast(), label = "pp")
         // Material You: the play button is the accent (primary) colour by default, like the desktop's
         val bg = if (style == 0 || style == 1) a else Color.Transparent
         val fg = if (style == 2) Color.White else C.onAccent
@@ -792,11 +792,11 @@ private fun NpDots(pager: androidx.compose.foundation.pager.PagerState, go: (Int
     val a = accent
     var open by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { snapshotFlow { Morph.f.value >= 0.985f && !Morph.carrying && !Morph.closing }.collect { open = it } }
-    val vis by animateFloatAsState(if (open) 1f else 0f, tween(220), label = "dots")
+    val vis by animateFloatAsState(if (open) 1f else 0f, Motion.effects(), label = "dots")
     Row(modifier.graphicsLayer { alpha = vis }.height(28.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         repeat(3) { i ->
             val on = pager.currentPage == i
-            val w by animateDpAsState(if (on) 24.dp else 8.dp, spring(0.6f, 380f), label = "dw$i")
+            val w by animateDpAsState(if (on) 24.dp else 8.dp, Motion.spatialFast(), label = "dw$i")
             Box(Modifier.height(8.dp).width(w).clip(RoundedCornerShape(50)).background(if (on) a else Color.White.copy(alpha = 0.32f)).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { Hap.tick(); go(i) })
         }
     }
@@ -817,7 +817,7 @@ private fun NpTabPill(pager: androidx.compose.foundation.pager.PagerState, go: (
     var open by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { snapshotFlow { Morph.f.value >= 0.985f && !Morph.carrying && !Morph.closing }.collect { open = it } }
     val rise = remember { Animatable(0f) }
-    LaunchedEffect(open) { if (open) { delay(70); rise.animateTo(1f, spring(0.78f, 240f)) } else rise.animateTo(0f, tween(200, easing = FastOutSlowInEasing)) }
+    LaunchedEffect(open) { if (open) { delay(70); rise.animateTo(1f, Motion.spatial()) } else rise.animateTo(0f, Motion.exit(180)) }
     val dropPx = with(d) { (hDp + 40.dp).toPx() }
     val page = pager.currentPage
     Box(modifier.size(cellDp * 3 + pad * 2, hDp).graphicsLayer { translationY = (1f - rise.value) * dropPx; alpha = smooth(0f, 0.3f, rise.value) }) {
@@ -829,7 +829,7 @@ private fun NpTabPill(pager: androidx.compose.foundation.pager.PagerState, go: (
         Row(Modifier.fillMaxSize().padding(horizontal = pad)) {
             repeat(3) { i ->
                 val on = page == i
-                val sc by animateFloatAsState(if (on) 1.08f else 1f, tween(350, easing = Spring), label = "np$i")
+                val sc by animateFloatAsState(if (on) 1.08f else 1f, Motion.spatialFast(), label = "np$i")
                 Column(Modifier.width(cellDp).fillMaxHeight().clip(RoundedCornerShape(50)).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { Hap.tick(); go(i) },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
                     Box(Modifier.height(28.dp).scale(sc), contentAlignment = Alignment.Center) { Icon(icons[i], tint = if (on) a else Color.White.copy(alpha = 0.62f)) }
@@ -1104,7 +1104,7 @@ fun LyricsPane(s: Song) {
             }
             // "Syncing words": the same cue the Mac shows while it times the words of the song
             val showPill = syncing || justDone
-            val pillA by animateFloatAsState(if (showPill) 1f else 0f, tween(220), label = "pill")
+            val pillA by animateFloatAsState(if (showPill) 1f else 0f, Motion.effects(), label = "pill")
             if (pillA > 0.01f) {
                 Row(Modifier.align(Alignment.TopCenter).padding(top = 6.dp).graphicsLayer { alpha = pillA }.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.38f)).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (syncing) {

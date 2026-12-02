@@ -2,6 +2,18 @@
  "format": "Version numbers are MAJOR.MINOR.PATCH (big redesign . new features . fixes). Every update has a name. Newest first. Bump this file to ship an update.",
  "releases": [
   {
+   "version": "2.25.0",
+   "name": "The Motion Update",
+   "date": "2026-12-02",
+   "notes": [
+    "Every animation now follows one set of rules, the same as the desktop app: things arrive and leave with a quick ease-out, things already on screen move with ease-in-out, and touches answer with a light Material 3 Expressive spring.",
+    "Going back slides the page out to the right, where it came from, instead of making it vanish.",
+    "Repetitive things answer faster: switches, chips, tabs and skipping songs barely animate.",
+    "Pairing with your computer shows Pairing… for a moment and then a clear ✓, and Remember for this song confirms what it saved.",
+    "Motion Effects off (Settings) now makes every animation instant."
+   ]
+  },
+  {
    "version": "2.24.2",
    "name": "The Connect Update",
    "date": "2026-12-02",

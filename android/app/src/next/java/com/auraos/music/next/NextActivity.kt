@@ -149,7 +149,7 @@ suspend fun androidx.compose.foundation.pager.PagerState.slideTo(page: Int) {
     val dist = (to - currentPage - currentPageOffsetFraction) * (layoutInfo.pageSize + layoutInfo.pageSpacing)
     if (kotlin.math.abs(dist) < 1f) return
     val hops = kotlin.math.abs(to - currentPage).coerceIn(1, 3)
-    animateScrollBy(dist, tween(360 + 150 * hops, easing = androidx.compose.animation.core.CubicBezierEasing(0.3f, 0.0f, 0.15f, 1f)))
+    animateScrollBy(dist, Motion.move(360 + 150 * hops))
 }
 
 /** set by the controls layer: the bottom layer's pager follows it */
@@ -175,7 +175,7 @@ fun Themed(content: @Composable () -> Unit) {
         // Material You: the colour Android picked from the wallpaper (Android 12+)
         val wallColor = remember(wall) { if (wall && android.os.Build.VERSION.SDK_INT >= 31) runCatching { androidx.compose.ui.graphics.Color(ctx.getColor(android.R.color.system_accent1_200)) }.getOrNull() else null }
         val target = if (follow) fromCover ?: wallColor ?: C.defAccent else wallColor ?: androidx.compose.ui.graphics.Color(fixed)
-        val acc by animateColorAsState(target, tween(600), label = "acc")
+        val acc by animateColorAsState(target, Motion.move(600), label = "acc")
         SideEffect { C.seed = acc }
         // the cover's two background colours are worked out now, in the background, so the player never stops to do it when it opens
         LaunchedEffect(cur?.id) { cur?.let { ForcedAligner.prioritize(it) } }
@@ -208,17 +208,19 @@ fun BgApp() {
         LeafClockDriver(leavesOn)
         if (leavesOn && Nav.stack.isEmpty()) FallingLeaves()
         val land = isLand()
-        val railPad by animateDpAsState(if (land) Rail + 22.dp else 0.dp, tween(380), label = "rail")
+        val railPad by animateDpAsState(if (land) Rail + 22.dp else 0.dp, Motion.spatial(), label = "rail")
         CompositionLocalProvider(LocalBgLayer provides true) {
         Box(Modifier.fillMaxSize().nestedScroll(Tuck.watch).padding(end = railPad)) {
         HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
             when (order.getOrElse(page) { 2 }) { 0 -> AlbumsScreen(); 1 -> ArtistsScreen(); 2 -> SongsScreen(); else -> PlaylistsScreen() }
         }
-        Nav.stack.forEachIndexed { i, p ->
+        val gone = Nav.leaving.value
+        (Nav.stack.mapIndexed { i, p -> Triple(i, p, false) } + listOfNotNull(gone?.takeIf { it.first >= Nav.stack.size }?.let { Triple(it.first, it.second, true) })).forEach { (i, p, out) ->
             key(i, p) {
                 var shown by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) { shown = true }
-                AnimatedVisibility(shown, enter = slideInHorizontally(tween(320, easing = Ease)) { it / 3 } + fadeIn(tween(200)), exit = fadeOut()) {
+                if (out) LaunchedEffect(Unit) { delay(240); if (Nav.leaving.value?.second === p) Nav.leaving.value = null }
+                AnimatedVisibility(shown && !out, enter = slideInHorizontally(Motion.enter(320)) { it / 3 } + fadeIn(Motion.enter(200)), exit = slideOutHorizontally(Motion.exit(200)) { it / 3 } + fadeOut(Motion.exit(160))) {
                     Box(Modifier.fillMaxSize().background(C.bg)) { if (leavesOn && i == Nav.stack.lastIndex) FallingLeaves(); CompositionLocalProvider(LocalPageIndex provides i) {
                         when (p) {
                             is Page.AlbumP -> AlbumPage(p.key); is Page.ArtistP -> ArtistPage(p.name); is Page.PlaylistP -> PlaylistPage(p.name)
@@ -312,17 +314,17 @@ fun FgApp() {
             PageHeads.specs[top]?.let { h -> key(top, Nav.stack.last()) { HeadBar(h.title, h.scrolled, true, h.actions) } }
         }
         }
-        AnimatedVisibility(Sel.ids.isNotEmpty(), enter = slideInVertically { -it }, exit = slideOutVertically { -it }) { SelectionBar() }
+        AnimatedVisibility(Sel.ids.isNotEmpty(), enter = slideInVertically(Motion.enter(260)) { -it }, exit = slideOutVertically(Motion.exit(180)) { -it }) { SelectionBar() }
         Column(Modifier.align(Alignment.BottomCenter).padding(end = if (land) Rail + 24.dp else 0.dp, bottom = if (land) 86.dp else 0.dp)) {
             if (busy.isNotEmpty()) Box(Modifier.padding(horizontal = 24.dp, vertical = 4.dp).align(Alignment.CenterHorizontally).liquid("busy", 14.dp, C.surface2.copy(alpha = 0.4f), z = 4).clip(RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 8.dp)) { T(busy, 13.sp, W650) }
-            AnimatedVisibility(Snack.text.value != null, enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut()) {
+            AnimatedVisibility(Snack.text.value != null, enter = fadeIn(Motion.enter(220)) + slideInVertically(Motion.enter(300)) { it / 2 }, exit = fadeOut(Motion.exit(160)) + slideOutVertically(Motion.exit(180)) { it / 2 }) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.liquid("snack", 14.dp, Color(0xFFECECF0).copy(alpha = 0.42f), z = 4).clip(RoundedCornerShape(14.dp)).heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
                         T(Snack.text.value ?: "", 15.sp, W550, Color(0xFF19191D), lines = 3)
                     }
                 }
             }
-            if (!land) AnimatedVisibility(!Nav.stack.lastOrNull().hidesDock, enter = slideInVertically { it }, exit = slideOutVertically { it }) {   // the bottom bar steps away in Settings
+            if (!land) AnimatedVisibility(!Nav.stack.lastOrNull().hidesDock, enter = slideInVertically(Motion.enter(320)) { it }, exit = slideOutVertically(Motion.exit(200)) { it }) {   // the bottom bar steps away in Settings
                 Dock(cur, Nav.tab.value, { i -> Hap.tick(); Nav.stack.clear(); Nav.tab.value = i }) { full = true }
             }
         }

@@ -123,7 +123,7 @@ fun CarouselLyrics(lines: List<Online.Line>, durMs: Long, now: () -> Long, onSee
     val wheel = remember { Animatable(focus.target) }
     var browsing by remember { mutableStateOf(false) }
     var lastDrag by remember { mutableLongStateOf(0L) }
-    val bf by animateFloatAsState(if (browsing) 1f else 0f, tween(260), label = "bf")
+    val bf by animateFloatAsState(if (browsing) 1f else 0f, Motion.move(260), label = "bf")
     val scope = rememberCoroutineScope()
     // the wheel turns with a little bounce, and the page follows it
     LaunchedEffect(focus) { wheel.animateTo(focus.target, spring(0.62f, 103f)) }

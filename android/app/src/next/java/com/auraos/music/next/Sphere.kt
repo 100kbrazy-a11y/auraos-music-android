@@ -146,7 +146,9 @@ object Sphere {
 
     fun pairWith(hostsIn: List<String>, port: Int, code: String, id: String?, done: (String?) -> Unit) {
         busy.value = "pairing"
+        val t0 = System.currentTimeMillis()
         scope.launch {
+            var paired: Computer? = null
             var hosts = hostsIn
             if (hosts.isEmpty()) listen(id, 5000)?.let { hosts = listOf(it) }
             val name = (Build.MODEL ?: "Phone").let { m -> if (Build.MANUFACTURER != null && !m.startsWith(Build.MANUFACTURER, true) && !m.startsWith("Pixel")) "${Build.MANUFACTURER} $m" else m }
@@ -157,7 +159,7 @@ object Sphere {
                     when (r.code) {
                         200 -> {
                             val j = r.json; host = h
-                            save(Computer(j.optString("id", id ?: ""), j.optString("name", "Computer"), hosts, port, j.optString("key")))
+                            paired = Computer(j.optString("id", id ?: ""), j.optString("name", "Computer"), hosts, port, j.optString("key"))
                             err = null; break
                         }
                         403 -> { err = "That code didn't work. Show a new one on the computer and try again"; break }
@@ -175,9 +177,13 @@ object Sphere {
                     err = "Couldn't reach ${h}: $why"
                 }
             }
+            // artificial time: "Connecting…" stays up long enough to read, so a pairing that took 40 ms still feels like it happened
+            kotlinx.coroutines.delay((Motion.TRUST_MS - (System.currentTimeMillis() - t0)).coerceAtLeast(0))
+            paired?.let { save(it) }
             busy.value = ""
             withContext(Dispatchers.Main) {
-                if (err == null) { online.value = true; Toasts.show("Paired with ${computer.value?.name}"); refreshLibrary() }
+                if (err == null) { online.value = true; Hap.success(); Toasts.show("✓ Paired with ${computer.value?.name}"); refreshLibrary() }
+                else Hap.error()
                 done(err)
             }
         }

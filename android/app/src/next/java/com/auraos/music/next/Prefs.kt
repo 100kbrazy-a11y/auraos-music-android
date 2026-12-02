@@ -140,6 +140,7 @@ object Prefs {
         val id = curSong.value; if (id.isEmpty()) return
         songSpd.value = if (on) songSpd.value + (id to effSpd()) else songSpd.value - id
         saveSongSpd(); applySpeed()
+        Hap.success(); Toasts.show(if (on) "✓ This song will always play at %.2f×".format(effSpd().speed) else "This song uses the usual speed again")
     }
     fun setFullscreen(v: Boolean) { fullscreen.value = v; put("fullscreen", v) }
     fun setCompactTabs(v: Boolean) { compactTabs.value = v; put("compactTabs", v) }

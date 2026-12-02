@@ -81,13 +81,13 @@ fun LandDock(cur: Song?, tab: Int, onTab: (Int) -> Unit, onOpen: () -> Unit) {
     LaunchedEffect(settings, pinned) { Tuck.sync(true, settings) }
     DisposableEffect(Unit) { onDispose { Tuck.sync(false, false) } }
     val tucked = Tuck.on.value && cur != null
-    val t by animateFloatAsState(if (tucked) 1f else 0f, tween(420, easing = TuckEase), label = "tuck")
-    val tMove by animateFloatAsState(if (tucked) 1f else 0f, tween(460, easing = CubicBezierEasing(0.3f, 1.15f, 0.6f, 1f)), label = "tuckm")
+    val t by animateFloatAsState(if (tucked) 1f else 0f, Motion.move(420), label = "tuck")
+    val tMove by animateFloatAsState(if (tucked) 1f else 0f, Motion.spatial(), label = "tuckm")
     val fv = Morph.f.value
     val away = Morph.carrying || fv > 0.001f
     val dockA = if (Morph.closing) 1f - smooth(Morph.fDock, Morph.fDock + 0.3f, fv) else 1f - smooth(0.05f, 0.45f, fv)
     val sheetUp = Dialogs.cur.value != null && Dialogs.isSheet.value
-    val fade by animateFloatAsState(if (sheetUp) 0f else 1f, tween(200), label = "lf")
+    val fade by animateFloatAsState(if (sheetUp) 0f else 1f, Motion.effects(), label = "lf")
     val tint = mix(a, 0.10f, Color(0xFF1A1A20)).copy(alpha = 0.40f)
     val nTabs = TabsCfg.order.collectAsState().value.size
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).graphicsLayer { alpha = fade }) {
@@ -135,9 +135,9 @@ private fun VTabs(tab: Int, onTab: (Int) -> Unit, itemH: Dp, n: Int) {
     val target = drag ?: if (follow) Pager.pos.floatValue * cell else tab * cell
     val direct = drag != null || follow
     val ay = remember { Animatable(0f) }
-    LaunchedEffect(target, direct) { if (direct) ay.snapTo(target) else ay.animateTo(target, if (liquid) spring(0.55f, 300f) else spring(0.72f, 420f)) }
+    LaunchedEffect(target, direct) { if (direct) ay.snapTo(target) else ay.animateTo(target, Motion.spatialFast()) }
     val y = if (direct) target else ay.value
-    val grow by animateFloatAsState(if (drag != null) 1f else 0f, spring(0.55f, 420f), label = "vg")
+    val grow by animateFloatAsState(if (drag != null) 1f else 0f, Motion.spatialFast(), label = "vg")
     val hover = drag?.let { ((it + cell / 2) / cell).toInt().coerceIn(0, n - 1) } ?: if (follow) kotlin.math.round(Pager.pos.floatValue).toInt().coerceIn(0, n - 1) else null
     val cellS by rememberUpdatedState(cell); val onTabS by rememberUpdatedState(onTab); val tabS by rememberUpdatedState(tab)
     Box(Modifier.fillMaxSize().pointerInput(Unit) {
@@ -166,7 +166,7 @@ private fun VTabs(tab: Int, onTab: (Int) -> Unit, itemH: Dp, n: Int) {
         Column(Modifier.fillMaxSize().padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             order.map { TabsCfg.NAMES[it] to TabsCfg.ICONS[it] }.forEachIndexed { i, (label, ic) ->
                 val on = (hover ?: tab) == i
-                val sc by animateFloatAsState(if (on) 1.08f else 1f, tween(350, easing = Spring), label = "v$i")
+                val sc by animateFloatAsState(if (on) 1.08f else 1f, Motion.spatialFast(), label = "v$i")
                 Column(Modifier.fillMaxWidth().height(itemH).clickable(remember { MutableInteractionSource() }, null) { onTab(i) },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
                     Box(Modifier.height(26.dp).scale(sc), contentAlignment = Alignment.Center) { Icon(ic, tint = if (on) a else C.sub) }

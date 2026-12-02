@@ -106,8 +106,10 @@ val Page?.hidesDock: Boolean get() = this is Page.Settings || this is Page.Scann
 object Nav {
     val stack = mutableStateListOf<Page>()
     val tab = mutableStateOf(0)
-    fun open(p: Page) { Hap.tap(); stack.add(p) }
-    fun back(): Boolean { if (stack.isEmpty()) return false; stack.removeAt(stack.size - 1); return true }
+    /** the page that's on its way out (it slides back to the right, where it came from), with its place in the stack */
+    val leaving = androidx.compose.runtime.mutableStateOf<Pair<Int, Page>?>(null)
+    fun open(p: Page) { Hap.tap(); leaving.value = null; stack.add(p) }
+    fun back(): Boolean { if (stack.isEmpty()) return false; leaving.value = (stack.size - 1) to stack.last(); stack.removeAt(stack.size - 1); return true }
 }
 object Sel { val ids = mutableStateListOf<String>(); fun toggle(id: String) { if (id in ids) ids.remove(id) else ids.add(id) } }
 
@@ -123,17 +125,17 @@ object Dialogs {
 @Composable
 fun SheetHost() {
     val d = Dialogs.cur.value
-    AnimatedVisibility(d != null, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+    AnimatedVisibility(d != null, enter = fadeIn(Motion.enter(250)), exit = fadeOut(Motion.exit(180))) {
         // the dimming sits under the glass (so the menu's glass isn't dimmed); over the open player it's drawn here instead
         Box(Modifier.fillMaxSize().then(if (NpState.open.value) Modifier.background(Color.Black.copy(alpha = 0.5f)) else Modifier.liquid("scrim", 0.dp, Color.Black, z = 7, alpha = 0.5f, scrim = true)).clickable(remember { MutableInteractionSource() }, null) { Dialogs.close() })
     }
     if (d != null) BackHandler { Dialogs.close() }
     val sheet = Dialogs.isSheet.value
-    AnimatedVisibility(d != null && sheet, enter = slideInVertically(tween(380, easing = Ease)) { it }, exit = slideOutVertically(tween(250)) { it }) {
+    AnimatedVisibility(d != null && sheet, enter = slideInVertically(Motion.enter(350)) { it }, exit = slideOutVertically(Motion.exit(220)) { it }) {
         val scope = rememberCoroutineScope()
         val off = remember { Animatable(0f) }
         val closeAt = with(LocalDensity.current) { 110.dp.toPx() }
-        fun settle(v: Float) { scope.launch { if (off.value > closeAt || v > 1800f) { Dialogs.close(); off.snapTo(0f) } else off.animateTo(0f, spring(0.8f, 500f)) } }
+        fun settle(v: Float) { scope.launch { if (off.value > closeAt || v > 1800f) { Dialogs.close(); off.snapTo(0f) } else off.animateTo(0f, Motion.spatial()) } }
         val conn = remember {
             object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -161,7 +163,7 @@ fun SheetHost() {
             }
         }
     }
-    AnimatedVisibility(d != null && !sheet, enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.94f), exit = fadeOut(tween(150))) {
+    AnimatedVisibility(d != null && !sheet, enter = fadeIn(Motion.enter(220)) + scaleIn(Motion.enter(300), initialScale = 0.9f), exit = fadeOut(Motion.exit(140)) + scaleOut(Motion.exit(140), targetScale = 0.96f)) {
         Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.Center) {
             Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().liquid("dialog", 28.dp, C.surface.copy(alpha = 0.45f), z = 9, on = !NpState.open.value).clip(RoundedCornerShape(28.dp)).then(if (NpState.open.value) Modifier.background(C.surface) else Modifier).clickable(remember { MutableInteractionSource() }, null) { }.padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 14.dp)) {
                 Dialogs.cur.value?.invoke()
@@ -177,7 +179,7 @@ val Spring = CubicBezierEasing(0.34f, 1.4f, 0.64f, 1f)
 fun Modifier.press(scaleTo: Float = 0.95f, onLong: (() -> Unit)? = null, onDouble: (() -> Unit)? = null, give: Boolean = scaleTo <= 0.95f, onClick: () -> Unit): Modifier {
     val src = remember { MutableInteractionSource() }
     val p by src.collectIsPressedAsState()
-    val s by animateFloatAsState(if (p) scaleTo else 1f, tween(150, easing = Spring), label = "p")
+    val s by animateFloatAsState(if (p) scaleTo else 1f, Motion.spatialFast(), label = "p")
     return this.then(if (give) Modifier.rubber() else Modifier).scale(s).combinedClickable(src, null, onLongClick = onLong?.let { f -> { Hap.press(); f() } }, onDoubleClick = onDouble) { Hap.tap(); onClick() }
 }
 
@@ -190,7 +192,7 @@ fun Modifier.press(scaleTo: Float = 0.95f, onLong: (() -> Unit)? = null, onDoubl
 fun IB(ic: Ic, tint: Color = C.text, size: Dp = 24.dp, box: Dp = 44.dp, on: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     var held by remember { mutableStateOf(false) }
-    val s by animateFloatAsState(if (held) 0.92f else 1f, spring(0.5f, 600f), label = "ib")
+    val s by animateFloatAsState(if (held) 0.92f else 1f, Motion.spatialFast(), label = "ib")
     val ring by animateFloatAsState(if (held) 1f else 0f, tween(if (held) 90 else 260), label = "ibr")
     val id = remember { "ib" + (++ibN) }
     val glass = Prefs.liquid.collectAsState().value && !NpState.open.value
@@ -234,8 +236,8 @@ fun Head(title: String, scrolled: Boolean = false, back: Boolean = false, action
 
 @Composable
 fun HeadBar(title: String, scrolled: Boolean, back: Boolean, actions: @Composable RowScope.() -> Unit) {
-    val sc by animateFloatAsState(if (scrolled && !back) 0.72f else 1f, tween(260, easing = Ease), label = "h")
-    val barA by animateFloatAsState(if (scrolled) 1f else 0f, tween(300, easing = Ease), label = "hb")
+    val sc by animateFloatAsState(if (scrolled && !back) 0.72f else 1f, Motion.move(260), label = "h")
+    val barA by animateFloatAsState(if (scrolled) 1f else 0f, Motion.effects(), label = "hb")
     val drop = with(LocalDensity.current) { 14.dp.toPx() }
     Box(Modifier.fillMaxWidth()) {
         // the glass bar reaches up past the top of the screen, so its top edge and rim are never seen (only the round bottom)
@@ -300,8 +302,8 @@ fun Btn(text: String, ic: Ic? = null, tonal: Boolean = false, modifier: Modifier
     val a = accent
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val down by src.collectIsPressedAsState()
-    val r by animateDpAsState(if (down) 12.dp else 24.dp, spring(0.32f, 520f), label = "btnr")   // the corners squeeze in while pressed, then spring back
-    val sc by animateFloatAsState(if (down) 0.96f else 1f, spring(0.3f, 600f), label = "btns")
+    val r by animateDpAsState(if (down) 12.dp else 24.dp, Motion.spatialFast(), label = "btnr")   // the corners squeeze in while pressed, then spring back
+    val sc by animateFloatAsState(if (down) 0.96f else 1f, Motion.spatialFast(), label = "btns")
     Row(modifier.height(48.dp).alpha(if (enabled) 1f else 0.5f).scale(sc).clip(RoundedCornerShape(r)).background(if (tonal) mix(a, 0.26f, C.surface3) else a)
         .clickable(src, null, enabled = enabled) { Hap.tap(); onClick() }.padding(horizontal = 22.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -337,14 +339,14 @@ fun Switch(on: Boolean, onChange: (Boolean) -> Unit) {
     val id = remember { "sw" + (++swN) }
     val pos = remember { Animatable(if (on) 1f else 0f) }
     var held by remember { mutableStateOf(false) }
-    val grow by animateFloatAsState(if (held) 1f else 0f, spring(0.55f, 520f), label = "swg")
+    val grow by animateFloatAsState(if (held) 1f else 0f, Motion.spatialFast(), label = "swg")
     val scope = rememberCoroutineScope()
-    LaunchedEffect(on) { if (!held) pos.animateTo(if (on) 1f else 0f, spring(0.62f, 480f)) }
+    LaunchedEffect(on) { if (!held) pos.animateTo(if (on) 1f else 0f, Motion.spatialFast()) }
     val onS by rememberUpdatedState(on); val change by rememberUpdatedState(onChange)
     val kw = 24.dp + 14.dp * grow; val kh = 24.dp + 6.dp * grow
     val travel = with(d) { (52.dp - 8.dp - kw).toPx() }
     val p = pos.value.coerceIn(0f, 1f)
-    val track by animateColorAsState(if (p > 0.5f) a else C.surface3, tween(180), label = "swt")
+    val track by animateColorAsState(if (p > 0.5f) a else C.surface3, Motion.effectsFast(), label = "swt")
     Box(Modifier.size(52.dp, 32.dp).pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
@@ -370,9 +372,9 @@ fun Switch(on: Boolean, onChange: (Boolean) -> Unit) {
                 }
             }
             held = false
-            if (gaveUp) { scope.launch { pos.animateTo(if (onS) 1f else 0f, spring(0.62f, 480f)) }; return@awaitEachGesture }
+            if (gaveUp) { scope.launch { pos.animateTo(if (onS) 1f else 0f, Motion.spatialFast()) }; return@awaitEachGesture }
             val next = if (moved) pos.value > 0.5f else !onS
-            scope.launch { pos.animateTo(if (next) 1f else 0f, spring(0.55f, 700f)) }
+            scope.launch { pos.animateTo(if (next) 1f else 0f, Motion.spatialFast()) }
             if (next != onS) { Hap.thud(); change(next) } else Hap.tick()
         }
     }) {
@@ -629,7 +631,7 @@ fun SourceBubble(yt: Boolean, onPick: (Boolean) -> Unit) {
     Row(Modifier.height(48.dp).clip(RoundedCornerShape(24.dp)).background(C.surface2).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
         listOf(false to Ic.Apps, true to Ic.Globe).forEach { (isYt, ic) ->
             val on = yt == isYt
-            val bg by androidx.compose.animation.animateColorAsState(if (on) mix(a, 0.30f, C.surface2) else Color.Transparent, tween(220), label = "srcBg")
+            val bg by androidx.compose.animation.animateColorAsState(if (on) mix(a, 0.30f, C.surface2) else Color.Transparent, Motion.effectsFast(), label = "srcBg")
             Box(Modifier.size(40.dp).clip(CircleShape).background(bg).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { if (!on) Hap.tap(); onPick(isYt) }, contentAlignment = Alignment.Center) {
                 Icon(ic, size = 22.dp, tint = if (on) a else C.sub)
             }
