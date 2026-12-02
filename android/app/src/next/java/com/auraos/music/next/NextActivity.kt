@@ -128,11 +128,12 @@ class NextActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) applyFullscreen(Prefs.fullscreen.value) }
     override fun onStart() {
         super.onStart()
-        if (fsJob == null) fsJob = androidx.lifecycle.lifecycleScope.launch {
+        if (fsJob == null) fsJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main).launch {
             launch { Prefs.fullscreen.collect { applyFullscreen(it) } }
             launch { NativePlayer.state.map { it.id }.distinctUntilChanged().collect { Prefs.curSong.value = it; Prefs.applySpeed() } }   // a remembered song brings its own speed and pitch
         }
         VizHold.fg = true; VizHold.refresh(NativePlayer.state.value.playing, Prefs.motion.value && !Prefs.saving.value) }
+    override fun onDestroy() { fsJob?.cancel(); fsJob = null; super.onDestroy() }
     override fun onStop() { super.onStop(); VizHold.fg = false; VizHold.refresh(false, false); Ctl.save(); Store.save(true) }
 }
 
