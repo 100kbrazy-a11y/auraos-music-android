@@ -89,6 +89,12 @@ private fun PairCard() {
     var err by remember { mutableStateOf<String?>(null) }
     var typing by remember { mutableStateOf(false) }
     var addr by remember { mutableStateOf("") }; var code by remember { mutableStateOf("") }
+    // Android 17 asks before an app talks to devices on the local network
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= 37 && androidx.core.content.ContextCompat.checkSelfPermission(ctx, "android.permission.ACCESS_LOCAL_NETWORK") != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            runCatching { ask.launch("android.permission.ACCESS_LOCAL_NETWORK") }
+    }
     Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(C.surface).padding(22.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(190.dp), contentAlignment = Alignment.Center) {
@@ -108,7 +114,7 @@ private fun PairCard() {
         Btn("Type the code instead", tonal = true, modifier = Modifier.fillMaxWidth()) { typing = !typing }
         if (typing) {
             Spacer(Modifier.height(12.dp))
-            Field(addr, { addr = it }, "Computer's address (on the code screen, like 192.168.1.20)")
+            Field(addr, { addr = it }, "Computer's address (on the code screen, like 192.168.1.20, or its Tailscale address)")
             Spacer(Modifier.height(8.dp))
             Field(code, { code = it.filter { c -> c.isDigit() }.take(6) }, "6-digit code", number = true)
             Spacer(Modifier.height(10.dp))
@@ -119,7 +125,7 @@ private fun PairCard() {
             }
         }
         err?.let { T(it, 14.sp, W600, C.danger, lines = 3, align = TextAlign.Center, modifier = Modifier.padding(top = 14.dp)) }
-        T("On the computer: Strata Music › the devices button on the player bar, or Settings › Strata Sphere. Both need to be on the same Wi-Fi.",
+        T("On the computer: Strata Music › the devices button on the player bar, or Settings › Strata Sphere. Same Wi-Fi needs no setup. On another network, install Tailscale on both and type the computer's Tailscale address under “Type the code instead”.",
             13.sp, color = C.faint, lines = 4, align = TextAlign.Center, modifier = Modifier.padding(top = 16.dp))
     }
 }

@@ -164,7 +164,16 @@ object Sphere {
                         429 -> { err = "Too many tries. Wait a minute and try again"; break }
                         else -> err = "The computer said no (${r.code})"
                     }
-                } catch (_: Exception) { err = "Couldn't reach the computer. Are both on the same Wi-Fi?" }
+                } catch (e: Exception) {
+                    val why = when {
+                        e is java.net.SocketTimeoutException -> "no answer. The computer's firewall may be blocking it, or it's on another network"
+                        e is java.net.ConnectException -> (e.message ?: "refused").substringAfterLast(": ").ifBlank { "refused" }
+                        e is java.net.UnknownHostException -> "that address doesn't exist"
+                        e is SecurityException -> "Android blocked it: allow Nearby devices / Local network for Strata in the phone's app settings"
+                        else -> e.javaClass.simpleName
+                    }
+                    err = "Couldn't reach ${h}: $why"
+                }
             }
             busy.value = ""
             withContext(Dispatchers.Main) {

@@ -2,6 +2,15 @@
  "format": "Version numbers are MAJOR.MINOR.PATCH (big redesign . new features . fixes). Every update has a name. Newest first. Bump this file to ship an update.",
  "releases": [
   {
+   "version": "2.23.1",
+   "name": "The Connection Fix",
+   "date": "2026-12-02",
+   "notes": [
+    "Strata Sphere pairing: Strata now asks for Android 17's local network permission, and when pairing fails it tells you the real reason instead of always blaming the Wi-Fi.",
+    "Not on the same Wi-Fi? Install Tailscale on both devices and type the computer's Tailscale address under \"Type the code instead\"."
+   ]
+  },
+  {
    "version": "2.23.0",
    "name": "The Material You Update",
    "date": "2026-12-01",
