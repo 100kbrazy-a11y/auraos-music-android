@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.statusBars
@@ -192,8 +194,8 @@ fun Modifier.coverShadow(elevation: Dp, shape: Shape): Modifier =
 @Composable
 fun topInset(): Dp {
     val d = LocalDensity.current
-    val bar = androidx.compose.foundation.layout.WindowInsets.statusBarsIgnoringVisibility.getTop(d)
-    val cut = androidx.compose.foundation.layout.WindowInsets.displayCutout.getTop(d)
+    val bar = WindowInsets.statusBarsIgnoringVisibility.getTop(d)
+    val cut = WindowInsets.displayCutout.getTop(d)
     return with(d) { maxOf(bar, cut).toDp() }
 }
 
