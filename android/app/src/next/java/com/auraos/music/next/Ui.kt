@@ -119,7 +119,8 @@ object Dialogs {
     val isSheet = mutableStateOf(true)
     fun show(d: @Composable () -> Unit) { Hap.soft(); isSheet.value = false; cur.value = d }
     fun sheet(d: @Composable () -> Unit) { Hap.tap(); isSheet.value = true; cur.value = d }
-    fun close() { if (cur.value != null) Hap.soft(); cur.value = null }
+    var closedAt = 0L
+    fun close() { if (cur.value != null) { Hap.soft(); closedAt = android.os.SystemClock.uptimeMillis() }; cur.value = null }
 }
 
 @Composable
@@ -820,7 +821,11 @@ object PlayOn {
     fun ask(ctx: android.content.Context, kind: String?, title: String, list: List<Song>, shuffle: Boolean) {
         if (list.isEmpty()) return
         val what = if (kind == null) "“$title”" else "the $kind “$title”"
-        Dialogs.show { Picker(ctx, "Select a device to ${if (shuffle) "shuffle" else "play"} $what on", title, list, shuffle) }
+        // opened a moment after any menu it came from has closed: opening it in the same instant, the closing menu took it away too
+        val open = { Dialogs.show { Picker(ctx, "Select a device to ${if (shuffle) "shuffle" else "play"} $what on", title, list, shuffle) } }
+        if (Dialogs.cur.value != null) Dialogs.close()
+        val wait = 360 - (android.os.SystemClock.uptimeMillis() - Dialogs.closedAt)
+        if (wait > 0) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ open() }, wait) else open()
     }
     /** "album", or "EP" for a short one (2 to 6 songs) */
     fun albumKind(a: Album) = if (a.songs.size in 2..6) "EP" else "album"

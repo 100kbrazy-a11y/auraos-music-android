@@ -289,6 +289,19 @@ object Sphere {
                 "push" -> { val have = Store.songs.value.associateBy { it.id }; sendSongs(ids.mapNotNull { have[it] }) }
                 "pull" -> { ensureLibrary(); val there = library.value.songs.associateBy { it.id }; downloadSongs(ids.mapNotNull { there[it] }) }
                 "handoff" -> withContext(Dispatchers.Main) { if (Ctl.queue.value.isNotEmpty()) handOff() }
+                // the computer's "Play on › this phone": its own copies where it has them, streamed from the computer otherwise
+                "playSongs" -> {
+                    ensureLibrary()
+                    val there = library.value.songs.associateBy { it.id }
+                    val rs = ids.mapNotNull { there[it] }
+                    rs.take(3).forEach { r -> if (onPhone(r) == null) runCatching { coverOf(r) } }
+                    val list = rs.map { onPhone(it) ?: streamed(it) }
+                    if (list.isNotEmpty()) withContext(Dispatchers.Main) {
+                        setRemote(false)
+                        Ctl.play(Store.app, list, 0, "From ${computer.value?.name ?: "your computer"}", false)
+                        Toasts.show("${computer.value?.name ?: "Your computer"} is playing on this phone")
+                    }
+                }
                 "play", "pause", "toggle", "next", "previous" -> withContext(Dispatchers.Main) {
                     if (remote.value) return@withContext   // (the computer is playing; it doesn't need to steer itself through the phone)
                     val p = com.auraos.music.NativePlayer
@@ -521,6 +534,15 @@ object Sphere {
             com.auraos.music.NativePlayer.refresh()
         }
     }
+
+    /** the computer's Strata volume, 0..1 (the phone's volume buttons while the computer plays) */
+    fun setVolume(v: Double) {
+        val x = (Math.round(v.coerceIn(0.0, 1.0) * RemoteSession.STEPS).toDouble() / RemoteSession.STEPS)
+        cmd("volume") { put("v", x) }
+        lockScreen?.update()
+        Toasts.show("${computer.value?.name ?: "Computer"} volume ${(x * 100).toInt()}%")
+    }
+    fun nudgeVolume(dir: Int) = setVolume(state.value.volume + dir.toDouble() / RemoteSession.STEPS)
 
     /** "Play on computer": the phone's song carries on there from the same second, with the rest of the queue after it */
     fun handOff(done: (Boolean) -> Unit = {}) {

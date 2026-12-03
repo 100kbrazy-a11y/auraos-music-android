@@ -2,6 +2,7 @@ package com.auraos.music.next
 
 import android.os.Looper
 import androidx.annotation.OptIn
+import androidx.media3.common.DeviceInfo
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -9,6 +10,7 @@ import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlin.math.roundToInt
 
 /**
  * While the computer plays (Strata Sphere), this stands in for the phone's player in its media session, so the lock
@@ -43,7 +45,11 @@ class RemoteSession : SimpleBasePlayer(Looper.getMainLooper()) {
         val b = State.Builder().setAvailableCommands(Player.Commands.Builder().addAll(
             Player.COMMAND_PLAY_PAUSE, Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
             Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
-            Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_METADATA, Player.COMMAND_GET_TIMELINE, Player.COMMAND_STOP).build())
+            Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_METADATA, Player.COMMAND_GET_TIMELINE, Player.COMMAND_STOP,
+            Player.COMMAND_GET_DEVICE_VOLUME, Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS, Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS).build())
+            // a remote device with its own volume: Android sends the phone's volume buttons here (the computer's Strata volume)
+            .setDeviceInfo(DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(STEPS).build())
+            .setDeviceVolume((Sphere.state.value.volume * STEPS).roundToInt().coerceIn(0, STEPS))
         if (r == null) return b.setPlaybackState(Player.STATE_IDLE).build()
         // the current song and what's next (so "next" exists); "previous" always restarts or goes back on the computer
         val items = listOf(item(r, "0:" + r.id)) + st.upNext.take(1).mapIndexed { i, n -> item(n, "${i + 1}:" + n.id) }
@@ -69,6 +75,12 @@ class RemoteSession : SimpleBasePlayer(Looper.getMainLooper()) {
         }
         return Futures.immediateVoidFuture()
     }
+
+    override fun handleSetDeviceVolume(deviceVolume: Int, flags: Int): ListenableFuture<*> { Sphere.setVolume(deviceVolume.toDouble() / STEPS); return Futures.immediateVoidFuture() }
+    override fun handleIncreaseDeviceVolume(flags: Int): ListenableFuture<*> { Sphere.nudgeVolume(+1); return Futures.immediateVoidFuture() }
+    override fun handleDecreaseDeviceVolume(flags: Int): ListenableFuture<*> { Sphere.nudgeVolume(-1); return Futures.immediateVoidFuture() }
+
+    companion object { const val STEPS = 20 }   // the computer's volume in 5% steps, like the phone's own
 
     override fun handleStop(): ListenableFuture<*> { Sphere.cmd("pause"); return Futures.immediateVoidFuture() }
 }

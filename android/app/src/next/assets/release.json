@@ -2,6 +2,16 @@
  "format": "Version numbers are MAJOR.MINOR.PATCH (big redesign . new features . fixes). Every update has a name. Newest first. Bump this file to ship an update.",
  "releases": [
   {
+   "version": "2.27.1",
+   "name": "The Play On Fix",
+   "date": "2026-12-03",
+   "notes": [
+    "Play on… in the menus you get by holding an album, artist or song now opens the device picker (it was closing straight away).",
+    "While your computer is playing, the phone's volume buttons change Strata's volume on the computer, in the app and on the lock screen.",
+    "Your computer can now play songs on this phone (its Play on menu): the phone plays its own copies or streams them from the computer."
+   ]
+  },
+  {
    "version": "2.27.0",
    "name": "The Connected Update",
    "date": "2026-12-03",

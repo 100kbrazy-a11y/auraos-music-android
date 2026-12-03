@@ -130,6 +130,13 @@ class NextActivity : ComponentActivity() {
         if (on) { c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; c.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
         else c.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
     }
+    // while the computer plays (Strata Sphere), the volume buttons change its Strata volume instead of the phone's
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        if (Sphere.remote.value && (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            Sphere.nudgeVolume(if (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP) 1 else -1); return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) applyFullscreen(Prefs.fullscreen.value) }
     override fun onStart() {
         super.onStart()
