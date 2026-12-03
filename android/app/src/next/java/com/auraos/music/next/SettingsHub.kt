@@ -143,7 +143,7 @@ private fun searchIndex(): List<Found> = listOf(
     Found(SG.Shapes, "Shapes and corners", "Appearance", "radius round cards art liquid glass") { open("shapes") },
     Found(SG.Shapes, "Liquid Glass", "Appearance", "glass blur frost bend") { open("shapes") },
     Found(SG.Motion, "Motion effects", "Appearance", "animation background battery saver timing") { open("motion") },
-    Found(SG.Motion, "Falling leaves", "Appearance", "thanksgiving autumn fall leaf background") { open("motion") },
+    Found(SG.Motion, "Seasonal effects", "Appearance", "falling leaves thanksgiving autumn fall leaf snow snowflake winter spring flowers petals summer umbrella beach background") { open("motion") },
     Found(SG.Feel, "Haptics", "Appearance", "touch vibration buzz scroll timer tucked") { open("touch") },
     Found(SG.Sphere, "Strata Sphere", "Settings", "computer pc laptop kernora debian linux pair qr code remote control sync connect cast play on") { open("sphere") },
     Found(SG.Download, "Downloads", "Library", "download manager queue speed pause stop retry songs at once") { open("downloads") },
@@ -559,7 +559,11 @@ private fun motionBlocks(): List<@Composable () -> Unit> = listOf(
         val motion by Prefs.motion.collectAsState(); val saver by Prefs.autoSaver.collectAsState(); val shift by Prefs.vizShift.collectAsState()
         Group(null) {
             SSwitch(SG.Motion, "Motion Effects", "Sliding pages, glow, living background and the visualizer", motion) { Prefs.setMotion(it) }; Div()
-            SSwitch(SG.Motion, "Falling Leaves", "Brown, yellow and red leaves drift down the background (needs Motion Effects)", Cfg.leaves); Div()
+            val leavesOn = Cfg.leaves.use(); val season = Cfg.season.use()
+            SPick(SG.Motion, "Seasonal Effects", listOf("Off", "Automatic", "Autumn Leaves", "Winter Snow", "Spring Flowers", "Summer Things"),
+                if (!leavesOn) 0 else season + 1, sub = "Automatic follows the date: leaves go from yellow to orange to brown through autumn, then snow, spring flowers and summer (needs Motion Effects)") {
+                if (it == 0) Cfg.leaves.set(false) else { Cfg.leaves.set(true); Cfg.season.set(it - 1) }
+            }; Div()
             SSwitch(SG.Pulse, "Save Battery Automatically", "Pause the moving background in Battery Saver or below 20%", saver) { Prefs.setAutoSaver(it) }; Div()
             SRow(SG.Viz, "Visual Timing", "Line the visualizer and background up with the music", value = if (shift == 0f) "In time" else "%+d ms".format(shift.toInt()), chevron = true, onClick = { Dialogs.sheet { TimingSheet() } })
         }

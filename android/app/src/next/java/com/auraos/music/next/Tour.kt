@@ -29,6 +29,7 @@ object Tour {
                 "dots" -> Prefs.setCompactTabs(!Prefs.compactTabs.value); "full" -> Prefs.setFullscreen(!Prefs.fullscreen.value)
                 "vizpause" -> Prefs.setVizPaused(!Prefs.vizPaused.value); "remote" -> Sphere.demoRemote(); "close" -> Dialogs.close(); "playon" -> Store.songs.value.take(12).let { l -> if (l.isNotEmpty()) PlayOn.ask(Store.app, "album", "Afterglow", l, false) }; "local" -> Sphere.setRemote(false); "pitch" -> { Prefs.setSpeedPitch(false); Prefs.setPitch(3f); Prefs.rememberSong(true) }
             }
+            "season" -> { Cfg.leaves.set(true); Cfg.season.set(v.toInt()); Prefs.setMotion(true) }   // 0 = by date, 1..4 = autumn..summer
             "lyrics" -> { Prefs.setNpLyrics(true); NpState.open.value = true }
             "queue" -> { NpState.open.value = true; Dialogs.sheet { QueueSheet() } }
             "npmenu" -> { NpState.open.value = true; Ctl.queue.value.getOrNull(com.auraos.music.NativePlayer.state.value.index)?.let { s -> Dialogs.sheet { NpSheet(s) } } }

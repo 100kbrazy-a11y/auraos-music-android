@@ -53,6 +53,7 @@ go set:remote 2; sleep 6;  go set:playon 3; shot 31-playon; go set:close 2
 go section:sphere 6; shot 32-sphere-paired; go set:local 2
 go section:playback 3; shot 26-playback
 go section:colors 3; shot 27-colors
+go tab:0 2; go season:1 4; shot 40-autumn; go season:2 4; shot 41-winter; go season:3 4; shot 42-spring; go season:4 4; shot 43-summer; go season:0 2
 pidof_app=$(adb shell pidof $P); echo "APP PID after tests: ${pidof_app:-DEAD}"
 adb shell am force-stop $P; sleep 2
 adb shell am start -n $P/com.auraos.music.next.NextActivity --ez liquid true; sleep 20

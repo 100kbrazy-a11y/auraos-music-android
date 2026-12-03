@@ -2,6 +2,16 @@
  "format": "Version numbers are MAJOR.MINOR.PATCH (big redesign . new features . fixes). Every update has a name. Newest first. Bump this file to ship an update.",
  "releases": [
   {
+   "version": "2.28.0",
+   "name": "The Seasons Update",
+   "date": "2026-12-03",
+   "notes": [
+    "Seasonal Effects (Settings › Appearance › Motion) replace Falling Leaves: Automatic follows the date, or pick a season, or turn it off.",
+    "Autumn has five kinds of leaf (maple, oak, birch, willow and plain) that start out yellow, turn orange midway through the season and end up brown.",
+    "Winter has soft snow, six-armed snowflakes and star crystals; spring has flowers, cherry petals and pink and blue leaves; summer has beach umbrellas, suns, beach balls, sunglasses, palm fronds, starfish and ice creams."
+   ]
+  },
+  {
    "version": "2.27.2",
    "name": "The Fullscreen Fix",
    "date": "2026-12-03",
