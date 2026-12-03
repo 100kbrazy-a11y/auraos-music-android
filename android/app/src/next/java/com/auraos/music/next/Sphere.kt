@@ -485,7 +485,7 @@ object Sphere {
                 override fun seek(ms: Long) { state.value = state.value.copy(pos = ms / 1000.0, at = compNow()); cmd("seek") { put("t", ms / 1000.0) } }
             }
             // the lock screen and notification show the computer's song while it plays
-            runCatching { RemoteSession().also { lockScreen = it; com.auraos.music.AuraPlaybackService.instance?.useSessionPlayer(it) } }
+            runCatching { RemoteSession().also { lockScreen = it; com.auraos.music.NativePlayer.useSessionPlayer(it) } }
             mirrorJob?.cancel()
             mirrorJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main).launch {
                 var lastIds = emptyList<String>(); var lastSong = ""
@@ -516,7 +516,7 @@ object Sphere {
         } else {
             mirrorJob?.cancel(); mirrorJob = null
             com.auraos.music.NativePlayer.mirror = null
-            runCatching { com.auraos.music.AuraPlaybackService.instance?.useSessionPlayer(null); lockScreen?.release() }; lockScreen = null
+            runCatching { com.auraos.music.NativePlayer.useSessionPlayer(null); lockScreen?.release() }; lockScreen = null
             phoneQueue?.let { Ctl.queue.value = it }; phoneQueue = null
             com.auraos.music.NativePlayer.refresh()
         }

@@ -53,6 +53,9 @@ object NativePlayer {
     }
 
     /** shows this phone's own player again (after another device was playing) */
+    /** another device's stand-in player for the lock screen and notification (null: this phone's own player again) */
+    fun useSessionPlayer(p: androidx.media3.common.Player?) { AuraPlaybackService.instance?.useSessionPlayer(p) }
+
     fun refresh() { AuraPlaybackService.instance?.let { publish(it.state()) } }
 
     private fun publish(d: JSObject) {
