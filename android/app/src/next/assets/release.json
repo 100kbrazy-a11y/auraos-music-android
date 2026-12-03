@@ -2,6 +2,19 @@
  "format": "Version numbers are MAJOR.MINOR.PATCH (big redesign . new features . fixes). Every update has a name. Newest first. Bump this file to ship an update.",
  "releases": [
   {
+   "version": "2.27.0",
+   "name": "The Connected Update",
+   "date": "2026-12-03",
+   "notes": [
+    "While your computer plays, it's on your lock screen, in the notification and in quick settings: the computer's song, cover and progress, and play, pause, skip and seek control the computer.",
+    "Swiping the mini player while the computer plays now skips or goes back on the computer.",
+    "Your computer's Strata Sphere settings can now see this phone while Strata is open on it: what it's playing (with play, pause and skip), its songs, Get its music, Send music to it, and Play on this computer.",
+    "Sending and getting songs is more dependable: each song is tried up to 3 times, a broken download carries on where it stopped, the phone stays awake while songs move, and if any don't make it you're told how many.",
+    "Fullscreen mode no longer leaves a black bar at the top.",
+    "Holding Play or Shuffle in an album's or artist's menu picks the device too, and those menus have Play on…."
+   ]
+  },
+  {
    "version": "2.26.1",
    "name": "The Together Update",
    "date": "2026-12-02",

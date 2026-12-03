@@ -134,6 +134,13 @@ public class AuraPlaybackService extends MediaSessionService {
 
     ExoPlayer active() { return players[cur]; }
 
+    /** another device is playing (Strata Sphere): its stand-in player drives the lock screen and notification; null = this phone again */
+    private Player remote;
+    public void useSessionPlayer(Player p) {
+        remote = p;
+        if (session != null) session.setPlayer(p != null ? p : players[cur]);
+    }
+
     /** Previous: back to the start when the song has played past [prevMs], otherwise the song before it */
     void previous() {
         JSObject st = state();
@@ -427,7 +434,7 @@ public class AuraPlaybackService extends MediaSessionService {
         from.setVolume(1f);
         to.setVolume(1f);
         cur = 1 - cur;
-        session.setPlayer(to);
+        if (remote == null) session.setPlayer(to);
         emitTrack("auto");
         emitState();
         schedule();

@@ -7,6 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -176,3 +181,9 @@ fun Modifier.coverShadow(elevation: Dp, shape: Shape): Modifier =
         drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent), center = center.copy(y = center.y + elevation.toPx() * 0.25f), radius = r + elevation.toPx()),
             radius = r + elevation.toPx(), center = center.copy(y = center.y + elevation.toPx() * 0.25f))
     } else this.shadow(elevation, shape)
+
+/** room at the top for the status bar, or (in fullscreen, with the bar hidden) for the camera cutout */
+@Composable
+fun Modifier.topSafe(): Modifier = this.windowInsetsPadding(
+    androidx.compose.foundation.layout.WindowInsets.statusBars.union(androidx.compose.foundation.layout.WindowInsets.displayCutout)
+        .only(androidx.compose.foundation.layout.WindowInsetsSides.Top))

@@ -122,6 +122,11 @@ class NextActivity : ComponentActivity() {
     private var fsJob: kotlinx.coroutines.Job? = null
     private fun applyFullscreen(on: Boolean) {
         val c = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+        // draw into the camera cutout too: otherwise, with the status bar hidden, Android leaves a black bar across the top
+        if (android.os.Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = if (android.os.Build.VERSION.SDK_INT >= 30) android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                else android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
         if (on) { c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; c.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
         else c.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
     }

@@ -248,7 +248,9 @@ fun SongSwiper(modifier: Modifier, gap: Dp = 16.dp, onDouble: (() -> Unit)? = nu
     var w by remember { mutableStateOf(1f) }
     val g = with(LocalDensity.current) { gap.toPx() }
     LaunchedEffect(cur.id) { dx.snapTo(0f) }
-    val hasPrev by rememberUpdatedState(prev != null); val hasNext by rememberUpdatedState(next != null)
+    // while another device plays, its queue here starts at the current song: swiping back still means Previous there
+    val remoteNow by Sphere.remote.collectAsState()
+    val hasPrev by rememberUpdatedState(prev != null || remoteNow); val hasNext by rememberUpdatedState(next != null)
     val idx by rememberUpdatedState(i); val size by rememberUpdatedState(q.size)
     Box(modifier.onSizeChanged { w = it.width.toFloat() }
         .pointerInput(Unit) {
@@ -259,8 +261,9 @@ fun SongSwiper(modifier: Modifier, gap: Dp = 16.dp, onDouble: (() -> Unit)? = nu
                         // the full player's cover swings off on a curve (it tilts and shrinks as it goes, the next one swings in)
                         val sp = if (curve) w * 1.15f else w + g
                         val spec = if (curve) Motion.move<Float>(340) else Motion.move(200)
-                        if (dx.value < -t && hasNext) { Hap.tap(); dx.animateTo(-sp, spec); NativePlayer.jump(if (idx + 1 < size) idx + 1 else 0) }
-                        else if (dx.value > t && hasPrev) { Hap.tap(); dx.animateTo(sp, spec); NativePlayer.jump(if (idx > 0) idx - 1 else size - 1) }
+                        if (dx.value < -t && hasNext) { Hap.tap(); dx.animateTo(-sp, spec); NativePlayer.jump(if (idx + 1 < size) idx + 1 else 0)
+                            if (Sphere.remote.value) scope.launch { delay(2000); if (dx.value != 0f) dx.animateTo(0f, spec) } }   // (if the other device doesn't answer, the card comes back)
+                        else if (dx.value > t && hasPrev) { Hap.tap(); dx.animateTo(sp, spec); if (Sphere.remote.value) { NativePlayer.prev(); dx.animateTo(0f, spec) } else NativePlayer.jump(if (idx > 0) idx - 1 else size - 1) }
                         else { dx.animateTo(0f, Motion.spatial()); return@launch }
                         delay(900); if (dx.value != 0f) dx.snapTo(0f)          // in case the player didn't move
                     }
@@ -857,7 +860,7 @@ private fun NpPortrait(s: Song, hideCover: Boolean, onClose: () -> Unit, go: (In
     val order by PlayerLayout.order.collectAsState(); val hidden by PlayerLayout.hidden.collectAsState()
     val center = Cfg.titleAlign.use() == 1; val tSize = Cfg.titleSize.use(); val cs = Cfg.ctlScale.use(); val heart = Cfg.btnHeart.use()
     val sp = when (Cfg.npSpacing.use()) { 0 -> 0.45f; 2 -> 1.7f; else -> 1f }
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 76.dp)) {
+    Column(Modifier.fillMaxSize().topSafe().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 76.dp)) {
         NpTopBar(s, onClose, false, false) { go(0) }
         if (0 in hidden) Spacer(Modifier.weight(1f))        // no cover: the other parts settle at the bottom
         order.forEach { id ->
@@ -884,7 +887,7 @@ private fun NpLyricsPage(s: Song, onClose: () -> Unit, go: (Int) -> Unit) {
     val a = accent
     val favs by Store.favs.collectAsState()
     val observe = Cfg.observe.use()
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 76.dp)) {
+    Column(Modifier.fillMaxSize().topSafe().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 76.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IB(Ic.Down, onClick = onClose)
             Box(Modifier.rubber(4.dp).shadow(20.dp, RoundedCornerShape(10.dp)).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { Hap.soft(); go(1) }) { Art(s.cover, 48.dp, shape = RoundedCornerShape(10.dp), phName = s.album) }
@@ -915,7 +918,7 @@ private fun NpArtistPage(s: Song, onClose: () -> Unit, go: (Int) -> Unit) {
     val top = remember(mine) { mine.sortedWith(compareByDescending<Song> { it.j.optInt("plays") }.thenByDescending { Store.isFav(it.id) }).take(5) }
     val about = info?.optString("about") ?: ""
     var more by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 84.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().topSafe().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 84.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
             IB(Ic.Down, onClick = onClose)
             T("ABOUT THE ARTIST", 12.sp, W700, Color.White.copy(alpha = 0.7f), modifier = Modifier.weight(1f), align = TextAlign.Center)

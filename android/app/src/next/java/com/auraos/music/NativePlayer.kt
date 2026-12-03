@@ -27,7 +27,7 @@ object NativePlayer {
     val state = MutableStateFlow(St())
     /** set while another device is playing (Strata Sphere): the player shows and controls that device, not this phone */
     @Volatile var mirror: MirrorCtl? = null
-    interface MirrorCtl { fun toggle(); fun next(); fun prev(); fun seek(ms: Long); fun pos(): Long }
+    interface MirrorCtl { fun toggle(); fun next(); fun prev(); fun seek(ms: Long); fun pos(): Long; fun jump(i: Int) }
     val errors = MutableSharedFlow<String>(extraBufferCapacity = 4)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var started = false
@@ -116,7 +116,7 @@ object NativePlayer {
     private var fadeSecs = 0f
     private var fadeMatch = true
     fun crossfade(secs: Float, match: Boolean) { fadeSecs = secs; fadeMatch = match; AuraPlaybackService.instance?.let { it.crossfade = secs; it.beatMatch = match } }
-    fun jump(i: Int) { AuraPlaybackService.instance?.skipTo(i, 0, true) }
+    fun jump(i: Int) { mirror?.let { it.jump(i); return }; AuraPlaybackService.instance?.skipTo(i, 0, true) }
     fun artwork(id: String, bytes: ByteArray?) { AuraPlaybackService.instance?.setArtwork(id, bytes) }
     val sleepAt = MutableStateFlow(0L)
     private var sleepJob: Job? = null

@@ -247,7 +247,7 @@ fun HeadBar(title: String, scrolled: Boolean, back: Boolean, actions: @Composabl
             layout(c.maxWidth, c.maxHeight) { p.place(0, -up) }
         }.graphicsLayer { translationY = -(1f - barA) * (drop + up) }
             .liquid("head", 24.dp, Color(0xFF0B0B0E).copy(alpha = 0.42f), z = 1, alpha = barA, corners = listOf(0.dp, 0.dp, 24.dp, 24.dp)))
-        Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 60.dp).padding(start = if (back) 8.dp else 18.dp, end = 8.dp, top = 10.dp, bottom = 8.dp),
+        Row(Modifier.fillMaxWidth().topSafe().heightIn(min = 60.dp).padding(start = if (back) 8.dp else 18.dp, end = 8.dp, top = 10.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (back) IB(Ic.Back) { Nav.back() }
             Box(Modifier.weight(1f)) {
@@ -504,8 +504,8 @@ fun SheetHead(cover: String, title: String, sub: String, phName: String = title,
     Box(Modifier.fillMaxWidth().height(1.dp).background(C.line)); Spacer(Modifier.height(6.dp))
 }
 @Composable
-fun Act(ic: Ic, label: String, sub: String = "", danger: Boolean = false, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { if (danger) Hap.thud() else Hap.tap(); Dialogs.close(); onClick() }.padding(horizontal = 24.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+fun Act(ic: Ic, label: String, sub: String = "", danger: Boolean = false, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().combinedClickable(onLongClick = onLong?.let { f -> { Hap.press(); Dialogs.close(); f() } }) { if (danger) Hap.thud() else Hap.tap(); Dialogs.close(); onClick() }.padding(horizontal = 24.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         Icon(ic, tint = if (danger) C.danger else C.sub)
         Column { T(label, 15.5.sp, W550, if (danger) C.danger else C.text); if (sub.isNotEmpty()) T(sub, 13.sp, color = C.sub, lines = 2) }
     }
@@ -785,7 +785,7 @@ fun SelectionBar() {
     val by = songs.associateBy { it.id }
     val list = Sel.ids.mapNotNull { by[it] }
     val a = accent
-    Row(Modifier.fillMaxWidth().shadow(20.dp).liquid("selbar", 0.dp, mix(a, 0.22f, C.surface).copy(alpha = 0.45f), z = 5).statusBarsPadding().height(60.dp).padding(start = 4.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(Modifier.fillMaxWidth().shadow(20.dp).liquid("selbar", 0.dp, mix(a, 0.22f, C.surface).copy(alpha = 0.45f), z = 5).topSafe().height(60.dp).padding(start = 4.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         IB(Ic.Close) { Sel.ids.clear() }
         T("${list.size} selected", 17.sp, W750, modifier = Modifier.weight(1f).padding(start = 4.dp))
         IB(Ic.HeartFill.takeIf { list.all { Store.isFav(it.id) } } ?: Ic.Heart) { Store.setFav(list.map { it.id }); Sel.ids.clear() }

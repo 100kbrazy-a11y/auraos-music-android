@@ -458,8 +458,9 @@ fun AlbumSheet(a: Album, onRemoved: () -> Unit = {}) {
     }
     SheetScroll {
         SheetHead(a.cover?.cover ?: "", a.title, "${a.artist} · ${plural(a.songs.size, "song")}")
-        Act(Ic.Play, "Play") { Ctl.play(ctx, a.songs, 0, a.title, false) }
-        Act(Ic.Shuffle, "Shuffle") { Ctl.shuffleAll(ctx, a.songs, a.title) }
+        Act(Ic.Play, "Play", "Hold to choose the device", onLong = { PlayOn.ask(ctx, PlayOn.albumKind(a), a.title, a.songs, false) }) { Ctl.play(ctx, a.songs, 0, a.title, false) }
+        Act(Ic.Shuffle, "Shuffle", onLong = { PlayOn.ask(ctx, PlayOn.albumKind(a), a.title, a.songs, true) }) { Ctl.shuffleAll(ctx, a.songs, a.title) }
+        Act(Ic.Computer, "Play on…") { PlayOn.ask(ctx, PlayOn.albumKind(a), a.title, a.songs, false) }
         Act(Ic.PlayNext, "Play Next") { Ctl.playNext(ctx, a.songs); Toasts.show("Playing next") }
         Act(Ic.AddQ, "Add to Queue") { Ctl.addToQueue(ctx, a.songs); Toasts.show("Added to queue") }
         Act(Ic.List, "Add to Playlist…") { Dialogs.sheet { PlaylistPicker(a.songs.map { it.id }) } }
@@ -488,8 +489,9 @@ fun ArtistSheet(name: String) {
     SheetScroll {
         SheetHead(photo, name, plural(mine.size, "song"), name, round = true)
         if (mine.isNotEmpty()) {
-            Act(Ic.Play, "Play") { Ctl.play(ctx, mine, 0, name, false) }
-            Act(Ic.Shuffle, "Shuffle") { Ctl.shuffleAll(ctx, mine, name) }
+            Act(Ic.Play, "Play", "Hold to choose the device", onLong = { PlayOn.ask(ctx, "artist", name, mine, false) }) { Ctl.play(ctx, mine, 0, name, false) }
+            Act(Ic.Shuffle, "Shuffle", onLong = { PlayOn.ask(ctx, "artist", name, mine, true) }) { Ctl.shuffleAll(ctx, mine, name) }
+            Act(Ic.Computer, "Play on…") { PlayOn.ask(ctx, "artist", name, mine, false) }
             Act(Ic.Spark, "Radio", "Similar songs from YouTube Music") { Radio.artist(ctx, name, mine) }
             Act(Ic.PlayNext, "Play Next") { Ctl.playNext(ctx, mine); Toasts.show("Playing next") }
             Act(Ic.AddQ, "Add to Queue") { Ctl.addToQueue(ctx, mine); Toasts.show("Added to queue") }

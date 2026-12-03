@@ -72,7 +72,7 @@ fun sphereBlocks(): List<@Composable () -> Unit> = listOf({ SpherePage() })
 @Composable
 private fun SpherePage() {
     val comp by Sphere.computer.collectAsState()
-    DisposableEffect(comp?.key) { Sphere.pageOpen = true; runCatching { Sphere.start(); Sphere.refreshLibrary() }; onDispose { Sphere.pageOpen = false; if (!Sphere.remote.value) runCatching { Sphere.stop() } } }
+    DisposableEffect(comp?.key) { Sphere.pageOpen = true; runCatching { Sphere.start(); Sphere.refreshLibrary() }; onDispose { Sphere.pageOpen = false } }
     if (comp == null) PairCard() else Connected(comp!!)
 }
 
