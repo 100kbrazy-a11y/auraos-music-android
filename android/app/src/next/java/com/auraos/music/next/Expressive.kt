@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.only
@@ -182,8 +183,19 @@ fun Modifier.coverShadow(elevation: Dp, shape: Shape): Modifier =
             radius = r + elevation.toPx(), center = center.copy(y = center.y + elevation.toPx() * 0.25f))
     } else this.shadow(elevation, shape)
 
-/** room at the top for the status bar, or (in fullscreen, with the bar hidden) for the camera cutout */
+/**
+ * Room at the top: what the status bar takes when it shows, even while it's hidden (fullscreen mode), or the camera
+ * cutout if that's bigger. The whole app uses this one value, so in fullscreen nothing moves up under the top edge
+ * (or under overlays there), and headers and the lists below them stay lined up.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun Modifier.topSafe(): Modifier = this.windowInsetsPadding(
-    androidx.compose.foundation.layout.WindowInsets.statusBars.union(androidx.compose.foundation.layout.WindowInsets.displayCutout)
-        .only(androidx.compose.foundation.layout.WindowInsetsSides.Top))
+fun topInset(): Dp {
+    val d = LocalDensity.current
+    val bar = androidx.compose.foundation.layout.WindowInsets.statusBarsIgnoringVisibility.getTop(d)
+    val cut = androidx.compose.foundation.layout.WindowInsets.displayCutout.getTop(d)
+    return with(d) { maxOf(bar, cut).toDp() }
+}
+
+@Composable
+fun Modifier.topSafe(): Modifier = this.padding(top = topInset())

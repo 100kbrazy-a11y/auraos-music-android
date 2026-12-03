@@ -46,7 +46,7 @@ go speed 3; shot 20-speed
 go set:pitch 2; go speed 3; shot 21-pitch
 go set:dots 1; go player 4; shot 22-dots; go set:dots 1
 go set:vizpause 1; go player 2; go toggle 3; shot 23-vizpaused; go toggle 2; go set:vizpause 1
-go set:full 1; go tab:0 3; shot 24-fullscreen; go set:full 1
+go set:full 1; go tab:0 3; shot 24-fullscreen; go section:look 3; shot 24b-fullscreen-settings; go set:full 1
 go section:sphere 6; shot 25-sphere
 go tab:0 2; go set:remote 4; shot 28-remote-mini; echo '==SESSION=='; adb shell dumpsys media_session | grep -iE 'description=|state=PlaybackState|package=com.auraos' | head -8; echo '==ENDSESSION=='; go player 4; shot 29-remote-player; go set:local 3; shot 30-local-again
 go set:remote 2; sleep 6;  go set:playon 3; shot 31-playon; go set:close 2

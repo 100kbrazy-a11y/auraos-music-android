@@ -51,7 +51,7 @@ fun OnboardingOverlay() {
     val motion by Prefs.motion.collectAsState(); val saving by Prefs.saving.collectAsState()
     Box(Modifier.fillMaxSize().background(C.bg).pointerInput(Unit) { detectTapGestures { } }) {
         Aurora(motion && !saving)
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Column(Modifier.fillMaxSize().topSafe().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.End) {
                 if (pager.currentPage < 5) TextBtn("Skip") { Onboard.finish() }
             }

@@ -41,7 +41,7 @@ import org.json.JSONObject
 import java.util.Calendar
 
 val LocalBottom = compositionLocalOf { 100.dp }
-@Composable fun topPad(): Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 60.dp
+@Composable fun topPad(): Dp = topInset() + 60.dp   // (the same top room as the header above it, in fullscreen too)
 val LazyListState.scrolled get() = firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 4
 val LazyGridState.scrolled get() = firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 4
 
