@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply Strata Music 2.29.0 to the verified native-next snapshot.
+"""Apply Strata Music 2.29.0 and 2.29.1 to the verified native-next snapshot.
 
 No dependencies. Validates all inputs before writing; leaves unrelated files and old releases alone.
 Run from any directory; root defaults to the repository containing this script.
@@ -182,6 +182,163 @@ def settings(s):
 
 FUNCS={'Ui.kt':ui,'Library.kt':library,'PlayerUi.kt':player,'Exporter.kt':exporter,'Packs.kt':packs,'NextActivity.kt':activity,'SettingsScreen.kt':settings}
 
+# Follow-up applied after the original Cohesive integration; safe to rerun.
+FIX_MARK = '// SELECTION-2.29.1: rotation and collection selection\n'
+FIX_VERSION = '2.29.1'
+FIX_NAME = 'The Cohesive Update'
+FIX_NOTES = [
+    'Fixed the landscape-to-portrait crash by preventing animated rail padding from going negative; the rail still animates when motion is enabled.',
+    'Song selection responds as soon as you lift your finger, without waiting for a possible double tap. Double-tap favorites still work outside selection mode.',
+    'Select an album or artist to select every local song in that collection, including tracks hidden by filters. Overlapping collections never duplicate songs.',
+    'Selected artwork follows its actual Material Expressive shape with an accent-colored outline and checkmark. Partially selected collections show a dash.',
+    'Selection survives moving between pages and tabs. Back closes menus or navigates back instead of clearing selection; use X to exit selection mode.',
+    'Select All adds songs from the most recently used collection or list without losing earlier selections. Playlist-only removal is offered only when all selected songs belong to that playlist.'
+]
+
+def ui_fix(s):
+    s=between(s,'object Sel {','/** bottom sheets', '''object Sel {
+    val ids = mutableStateListOf<String>()
+    private val picked by derivedStateOf { ids.toHashSet() }
+    var source by mutableStateOf<List<String>>(emptyList()); private set
+    var label by mutableStateOf("Songs"); private set
+    var playlist by mutableStateOf<String?>(null); private set
+    fun status(list: List<Song>): Int {
+        if (ids.isEmpty() || list.isEmpty()) return 0
+        val count = list.count { it.id in picked }
+        return if (count == 0) 0 else if (count == list.size) 2 else 1
+    }
+    private fun context(list: List<Song>, name: String, inPlaylist: String?) {
+        source = list.map { it.id }.distinct(); label = name
+        playlist = inPlaylist?.takeIf { p ->
+            val members = Store.playlists.value[p].orEmpty().toHashSet()
+            ids.all { it in members }
+        }
+    }
+    private fun add(selected: Collection<String>) {
+        val seen = ids.toHashSet(); ids.addAll(selected.filter { seen.add(it) })
+    }
+    fun begin(list: List<Song>, name: String, inPlaylist: String?, selected: List<String>) {
+        val allowed = list.map { it.id }.toHashSet(); add(selected.filter { it in allowed })
+        context(list, name, inPlaylist)
+    }
+    fun toggle(id: String, list: List<Song>, name: String, inPlaylist: String?) {
+        if (id in picked) ids.remove(id) else ids.add(id)
+        context(list, name, inPlaylist)
+    }
+    fun toggleGroup(group: List<Song>, scope: List<Song>, name: String) {
+        val members = group.map { it.id }.toHashSet()
+        if (members.isEmpty()) return
+        if (members.all { it in picked }) ids.removeAll(members) else add(group.map { it.id })
+        context(scope, name, null)
+    }
+    fun selectAll() {
+        val existing = Store.songs.value.map { it.id }.toHashSet()
+        add(source.filter { it in existing })
+        playlist = playlist?.takeIf { p -> val members = Store.playlists.value[p].orEmpty().toHashSet(); ids.all { it in members } }
+    }
+}
+
+''')
+    s=once(s,'val list = Sel.source.filter { it in Sel.ids }.mapNotNull { by[it] }','val list = Sel.ids.mapNotNull { by[it] }')
+    s=once(s,'        IB(Ic.Close) { Sel.ids.clear() }\n        Column(Modifier.weight(1f).padding(start = 4.dp))','        if (Nav.stack.isNotEmpty()) IB(Ic.Back) { Nav.back() }\n        IB(Ic.Close) { Sel.ids.clear() }\n        Column(Modifier.weight(1f).padding(start = 4.dp))')
+    old='''            .combinedClickable(onLongClick = { Hap.press(); Sel.toggle(s.id, list, label, playlist) }, onDoubleClick = { if (!selecting) { val on = Store.toggleFav(s.id); if (on) Hap.success() else Hap.tap(); likeToast(on) } }) { if (selecting) { Sel.toggle(s.id, list, label, playlist); if (s.id in Sel.ids) Hap.tick() else Hap.soft() } else { Hap.tap(); Ctl.play(ctx, list, list.indexOf(s).coerceAtLeast(0), label) } }'''
+    new='''            .then(if (selecting) Modifier.clickable { Sel.toggle(s.id, list, label, playlist); if (s.id in Sel.ids) Hap.tick() else Hap.soft() }
+                else Modifier.combinedClickable(onLongClick = { Hap.press(); Sel.toggle(s.id, list, label, playlist) }, onDoubleClick = { val on = Store.toggleFav(s.id); if (on) Hap.success() else Hap.tap(); likeToast(on) }) { Hap.tap(); Ctl.play(ctx, list, list.indexOf(s).coerceAtLeast(0), label) })'''
+    s=once(s,old,new)
+    s=once(s,'Art(s.cover, artSz, phName = s.album.ifEmpty { s.title })','Art(s.cover, artSz, phName = s.album.ifEmpty { s.title }, selection = if (picked) 2 else 0)')
+    s=once(s,'if (now) { Box(Modifier.matchParentSize().clip(if (Cfg.artShape.use() == 3)','if (now && !picked) { Box(Modifier.matchParentSize().clip(if (Cfg.artShape.use() == 3)')
+    s=once(s,'                if (picked) Box(Modifier.matchParentSize().clip(RoundedCornerShape(9.dp)).background(mix(a, 0.35f, Color.Transparent)).border(3.dp, a, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) { Icon(Ic.Check, size = 18.dp, strokeWidth = 3f) }\n','')
+    s=once(s,'            if (s.id in favs) Icon(Ic.HeartFill, size = 16.dp, tint = a)','            if (picked && (textOnly || !showArt)) Icon(Ic.Check, size = 20.dp, tint = a, strokeWidth = 3f)\n            if (s.id in favs) Icon(Ic.HeartFill, size = 16.dp, tint = a)')
+    # Make the artwork helper itself draw the selection using precisely its resolved shape.
+    s=once(s,'phName: String = "", square: Boolean = true) {','phName: String = "", square: Boolean = true, selection: Int = 0) {')
+    s=once(s,'    val f = if (cover.isNotEmpty()) Store.coverFile(cover) else null\n    if (f != null && f.exists()) {','    val f = if (cover.isNotEmpty()) Store.coverFile(cover) else null\n    @Composable fun DrawArt(m: Modifier) {\n    if (f != null && f.exists()) {')
+    s=once(s,'\n}\n\n/** .empty */','''
+    }
+    if (selection == 0) DrawArt(m) else Box(m) {
+        DrawArt(Modifier.matchParentSize())
+        Box(Modifier.matchParentSize().background(accent.copy(alpha = 0.22f)).border(3.dp, accent, shp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(28.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
+                if (selection == 2) Icon(Ic.Check, size = 18.dp, tint = C.bg, strokeWidth = 3f)
+                else T("–", 20.sp, W800, C.bg)
+            }
+        }
+    }
+}
+
+/** .empty */''')
+    s=between(s,'@Composable\nfun AlbumCard(', '@Composable\nfun Shelf(', '''@Composable
+fun AlbumCard(a: Album, modifier: Modifier = Modifier, selectionScope: List<Song>? = null, selectionLabel: String = a.title) {
+    val held = remember { mutableStateOf(false) }
+    val library by Store.songs.collectAsState()
+    val group = remember(library, a.key) { library.filter { it.albumKey == a.key } }
+    val selecting = Sel.ids.isNotEmpty()
+    val status = Sel.status(group)
+    Column(modifier.watchHeld(held).press(0.96f,
+        onLong = if (selecting) null else ({ Dialogs.sheet { AlbumSheet(a) } }),
+        onDouble = if (selecting) null else ({ val on = !a.songs.all { Store.isFav(it.id) }; Store.setFav(a.songs.map { it.id }, on); likeToast(on) })
+    ) { if (selecting) Sel.toggleGroup(group, selectionScope ?: group, selectionLabel) else Nav.open(Page.AlbumP(a.key)) }) {
+        val bloom by animateFloatAsState(if (held.value && Prefs.motion.value) 1f else 0f, Motion.spatialSlow(), label = "bloom")
+        val cover = a.cover?.cover.orEmpty()
+        Art(cover, null, Modifier.fillMaxWidth(), if (Cfg.artShape.use() == 3) playfulShape(cover.ifEmpty { a.title }, 0.8f * bloom) else artShapeDefault(), Ic.Disc, a.title, selection = status)
+        T(a.title, 14.sp, W700, color = if (status != 0) accent else C.text, modifier = Modifier.padding(top = 8.dp))
+        T(a.artist, 13.sp, color = C.sub)
+    }
+}
+''')
+    # All visible albums in a shelf (not just the filtered track subset) form its Select All scope.
+    s=once(s,'    Shelf(title) { LazyRow(contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(albums, key = { it.key }) { AlbumCard(it, Modifier.width(150.dp)) } } }','''    val library by Store.songs.collectAsState()
+    val scope = remember(library, albums) { val keys = albums.map { it.key }.toHashSet(); library.filter { it.albumKey in keys } }
+    Shelf(title) { LazyRow(contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(albums, key = { it.key }) { AlbumCard(it, Modifier.width(150.dp), scope, title) } } }''')
+    return s
+
+def library_fix(s):
+    s=once(s,'    Box(Modifier.fillMaxSize()) {\n        LazyVerticalGrid(GridCells.Adaptive','    val selectionScope = remember(songs, albums) { val keys = albums.map { it.key }.toHashSet(); songs.filter { it.albumKey in keys } }\n    Box(Modifier.fillMaxSize()) {\n        LazyVerticalGrid(GridCells.Adaptive')
+    s=once(s,'gitems(albums, key = { it.key }) { AlbumCard(it) }','gitems(albums, key = { it.key }) { AlbumCard(it, selectionScope = selectionScope, selectionLabel = "Albums") }')
+    s=once(s,'    Box(Modifier.fillMaxSize()) {\n        LazyColumn(state = ls, contentPadding = PaddingValues(top = topPad(), bottom = LocalBottom.current)) {\n            if (songs.isEmpty()) item { AddMusicEmpty() }\n            items(artists, key = { it.key }) { (name, l) ->','''    val allArtists = remember(songs) { Store.artists(songs) }
+    val selectionScope = remember(artists, allArtists) { artists.flatMap { allArtists[it.key].orEmpty() }.distinctBy { it.id } }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(state = ls, contentPadding = PaddingValues(top = topPad(), bottom = LocalBottom.current)) {
+            if (songs.isEmpty()) item { AddMusicEmpty() }
+            items(artists, key = { it.key }) { (name, l) ->
+                val group = allArtists[name].orEmpty(); val selecting = Sel.ids.isNotEmpty(); val status = Sel.status(group)''')
+    s=once(s,'Row(Modifier.fillMaxWidth().press(0.98f, onLong = { Dialogs.sheet { ArtistSheet(name) } }, onDouble = { Store.toggleFavArtist(name); likeToast(name.lowercase() in Store.favArtists.value, "favorite artists") }) { Nav.open(Page.ArtistP(name)) }.padding','''Row(Modifier.fillMaxWidth().press(0.98f, onLong = if (selecting) null else ({ Dialogs.sheet { ArtistSheet(name) } }), onDouble = if (selecting) null else ({ Store.toggleFavArtist(name); likeToast(name.lowercase() in Store.favArtists.value, "favorite artists") })) { if (selecting) Sel.toggleGroup(group, selectionScope, "Artists") else Nav.open(Page.ArtistP(name)) }.padding''')
+    s=once(s,'56.dp, shape = playfulShape(name), ph = Ic.Person, phName = name)','56.dp, shape = playfulShape(name), ph = Ic.Person, phName = name, selection = status)')
+    s=once(s,'Art(s.cover, null, Modifier.fillMaxWidth(), phName = s.album); T(s.title','Art(s.cover, null, Modifier.fillMaxWidth(), phName = s.album, selection = if (s.id in Sel.ids) 2 else 0); T(s.title')
+    s=once(s,'Column(Modifier.width(150.dp).press(0.96f, onLong = { Dialogs.sheet { ArtistSheet(n) } }) { Nav.open(Page.ArtistP(n)) }, horizontalAlignment = Alignment.CenterHorizontally) {','''val fullArtists = remember(songs) { Store.artists(songs) }
+                            val group = fullArtists[n].orEmpty(); val selecting = Sel.ids.isNotEmpty(); val status = Sel.status(group)
+                            val scope = remember(hitArtists, fullArtists) { hitArtists.flatMap { fullArtists[it.key].orEmpty() }.distinctBy { it.id } }
+                            Column(Modifier.width(150.dp).press(0.96f, onLong = if (selecting) null else ({ Dialogs.sheet { ArtistSheet(n) } })) { if (selecting) Sel.toggleGroup(group, scope, "Search artists") else Nav.open(Page.ArtistP(n)) }, horizontalAlignment = Alignment.CenterHorizontally) {''')
+    s=once(s,'Modifier.fillMaxWidth(), playfulShape(n), Ic.Person, n)','Modifier.fillMaxWidth(), playfulShape(n), Ic.Person, n, selection = status)')
+    # No double-tap recognition on search songs (already true); keep long-press menu outside selection.
+    s=once(s,'onLong = { Dialogs.sheet { SongSheet(s, source = hitSongs, label = "Search") } })','onLong = if (Sel.ids.isNotEmpty()) null else ({ Dialogs.sheet { SongSheet(s, source = hitSongs, label = "Search") } }))')
+    return s
+
+def activity_fix(s):
+    s=once(s,'val railPad by animateDpAsState(if (land) Rail + 22.dp else 0.dp, Motion.spatial(), label = "rail")','val railPad by animateDpAsState(if (land) Rail + 22.dp else 0.dp, Motion.move(), label = "rail")')
+    s=once(s,'.padding(end = railPad)', '.padding(end = railPad.coerceAtLeast(0.dp))')
+    s=once(s,'BackHandler(enabled = full || Nav.stack.isNotEmpty() || Sel.ids.isNotEmpty()) {\n        Hap.soft(); when { full -> full = false; Sel.ids.isNotEmpty() -> Sel.ids.clear(); else -> Nav.back() }','BackHandler(enabled = full || Nav.stack.isNotEmpty()) {\n        Hap.soft(); if (full) full = false else Nav.back()')
+    return s
+
+def actions_fix(s):
+    s=once(s,'''if (target.allowSelect && target.kind != MediaKind.SELECTION) Act(Ic.Select, "Select Songs") {
+                    Sel.begin(target.source, target.sourceLabel, target.playlist, ids); NpState.open.value = false
+                }''','''if (target.allowSelect && target.kind != MediaKind.SELECTION) {
+                    val label = when (target.kind) { MediaKind.ALBUM -> "Select Album"; MediaKind.ARTIST -> "Select Artist"; else -> "Select Songs" }
+                    Act(Ic.Select, label) {
+                        val group = when (target.kind) {
+                            MediaKind.ALBUM -> library.filter { it.albumKey == local.firstOrNull()?.albumKey }
+                            MediaKind.ARTIST -> Store.artists(library)[name].orEmpty()
+                            else -> local
+                        }
+                        val source = if (target.kind == MediaKind.ALBUM || target.kind == MediaKind.ARTIST) group else target.source
+                        Sel.begin(source, target.sourceLabel, target.playlist, group.map { it.id }); NpState.open.value = false
+                    }
+                }''')
+    return s
+
+FIX_FUNCS = {'Ui.kt': ui_fix, 'Library.kt': library_fix, 'NextActivity.kt': activity_fix, 'CohesiveActions.kt': actions_fix}
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=pathlib.Path,default=ROOT);p.add_argument('--check',action='store_true');p.add_argument('--artifact',type=pathlib.Path);p.add_argument('--allow-changed-base',action='store_true',help='Advanced: only if you have manually reviewed the source changes; exact anchors are still required.')
     a=p.parse_args(); root=a.root.resolve(); outputs={}; allfiles=[]
@@ -199,10 +356,24 @@ def main():
         if not (root/rel).is_file(): raise ValueError(f'Missing new source file: {rel}')
         allfiles.append(rel)
     rel_data=json.loads((root/RELEASE).read_text(encoding='utf-8')); releases=rel_data['releases'];allfiles.append(RELEASE)
-    if releases[0]['version']!=VERSION:
+    if releases[0]['version'] not in (VERSION,FIX_VERSION):
         if releases[0]['version']!='2.28.0': raise ValueError(f"Expected 2.28.0; found {releases[0]['version']}. Refusing to overwrite release history.")
         releases.insert(0,{'version':VERSION,'name':NAME,'date':'2026-12-15','notes':NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
+    # Apply the follow-up against staged 2.29.0 output, not the pre-integration source.
+    for name, transform in FIX_FUNCS.items():
+        rel=BASE/name
+        if rel not in allfiles: allfiles.append(rel)
+        data=outputs[rel] if rel in outputs else (root/rel).read_bytes()
+        source=data.decode('utf-8')
+        if FIX_MARK.strip() in source: continue
+        result=transform(source)
+        outputs[rel]=once(result,'package com.auraos.music.next',FIX_MARK+'package com.auraos.music.next').encode('utf-8')
+    if releases[0]['version'] == VERSION:
+        releases.insert(0,{'version':FIX_VERSION,'name':FIX_NAME,'date':'2026-12-15','notes':FIX_NOTES})
+        outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
+    elif releases[0]['version'] != FIX_VERSION:
+        raise ValueError('Unexpected release version; refusing to downgrade.')
     print(f'Validated {len(allfiles)} source/release paths; {len(outputs)} need integration.')
     if a.check: return
     # Stage every result before replacing any file.
@@ -213,7 +384,7 @@ def main():
         with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
             for rel in allfiles: z.write(root/rel,rel.as_posix())
         print(f'Full drop-in replacement files: {dest}')
-    print(f'Strata Music {VERSION} — {NAME} ready for the Android build.')
+    print(f'Strata Music {FIX_VERSION} — {FIX_NAME} ready for the Android build.')
 if __name__=='__main__':
     try: main()
     except Exception as e: print(f'COHESIVE UPDATE STOPPED: {e}',file=sys.stderr);sys.exit(1)
