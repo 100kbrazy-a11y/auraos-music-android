@@ -1,22 +1,30 @@
-# Builds "Strata Music Next" (the native Kotlin + Compose app, package com.auraos.music.next) from the native-next branch.
-# It never touches the real app: different package, different release ("next"), never runs on main.
+# Builds Strata Music Next (Kotlin + Compose) only from native-next.
+# Cohesive 2.29 integration: deterministic source patch; upload full source replacements; publish only after tests pass.
 name: Build native Next (test app)
 on:
   push:
     branches: [native-next]
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: native-next
   cancel-in-progress: true
 jobs:
   build:
+    if: github.ref == 'refs/heads/native-next'
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    environment: DISCORD_SDK_PASSPHRASE   # the passphrase for the private Discord SDK copy lives in this environment's secrets
+    environment: DISCORD_SDK_PASSPHRASE
     steps:
       - uses: actions/checkout@v4
+      - name: Integrate Cohesive Update and prepare full source files
+        run: python3 scripts/apply-cohesive-update.py --artifact "$RUNNER_TEMP/Strata-2.29.0-full-source.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Strata-2.29.0-full-source
+          path: ${{ runner.temp }}/Strata-2.29.0-full-source.zip
+          retention-days: 14
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: package-lock.json }
       - uses: actions/setup-java@v4
@@ -70,30 +78,21 @@ jobs:
           "$BT/apksigner" verify Strata-Music-Next.apk
       - uses: actions/upload-artifact@v4
         with: { name: Strata-Music-Next-apk, path: Strata-Music-Next.apk, retention-days: 14 }
-      - name: Name the release (version + update name from release.json)
-        id: rel
+      - name: Prepare release information
         run: |
           node -e '
             const r = require("./android/app/src/next/assets/release.json").releases[0];
-            const slug = r.name.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
             const fs = require("fs");
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${r.version}\nname=${r.name}\nfile=Strata-Music-${r.version}-${slug}.apk\n`);
+            fs.writeFileSync("release-info.json", JSON.stringify(r));
             fs.writeFileSync("notes.md", `## ${r.version} — ${r.name}\n\n` + r.notes.map(n => "- " + n).join("\n") + "\n\nInstall it, or update from inside the app: Settings › Updates.\n");
           '
-          cp Strata-Music-Next.apk "${{ steps.rel.outputs.file || 'x' }}" 2>/dev/null || true
-      - name: Publish the update
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          F="${{ steps.rel.outputs.file }}"; V="${{ steps.rel.outputs.version }}"; N="${{ steps.rel.outputs.name }}"
-          cp Strata-Music-Next.apk "$F"
-          T="next-v$V"
-          if gh release view "$T" >/dev/null 2>&1; then gh release upload "$T" "$F" --clobber; gh release edit "$T" --title "Strata Music $V — $N" --notes-file notes.md
-          else gh release create "$T" "$F" --target "$GITHUB_SHA" --title "Strata Music $V — $N" --notes-file notes.md --prerelease --latest=false; fi
-          # the old link keeps working too
-          if gh release view next >/dev/null 2>&1; then gh release upload next "$F" --clobber; gh release edit next --notes-file notes.md --title "Strata Music Next · newest: $V — $N"; fi
-
-
-  # Opens the app in an emulator and saves what Android logged (crashes included) + a screenshot.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Strata-release-info
+          path: |
+            release-info.json
+            notes.md
+          retention-days: 14
   smoke:
     needs: build
     runs-on: ubuntu-latest
@@ -107,7 +106,7 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - name: ffmpeg (the decoder and speech tests make their sound files with it)
+      - name: ffmpeg (decoder and speech test fixtures)
         run: |
           for i in 1 2 3; do
             sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg && break
@@ -128,3 +127,34 @@ jobs:
             bash scripts/smoke.sh
             bash scripts/decodetest.sh
             bash scripts/asrtest.sh
+  publish:
+    needs: [build, smoke]
+    if: github.ref == 'refs/heads/native-next'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: Strata-Music-Next-apk }
+      - uses: actions/download-artifact@v4
+        with: { name: Strata-release-info }
+      - name: Publish the verified update
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V=$(jq -r '.version' release-info.json)
+          N=$(jq -r '.name' release-info.json)
+          SLUG=$(printf '%s' "$N" | sed -E 's/[^a-zA-Z0-9]+/-/g; s/^-|-$//g')
+          F="Strata-Music-$V-$SLUG.apk"
+          cp Strata-Music-Next.apk "$F"
+          T="next-v$V"
+          if gh release view "$T" >/dev/null 2>&1; then
+            gh release upload "$T" "$F" --clobber
+            gh release edit "$T" --title "Strata Music $V — $N" --notes-file notes.md
+          else
+            gh release create "$T" "$F" --target "$GITHUB_SHA" --title "Strata Music $V — $N" --notes-file notes.md --prerelease --latest=false
+          fi
+          if gh release view next >/dev/null 2>&1; then
+            gh release upload next "$F" --clobber
+            gh release edit next --notes-file notes.md --title "Strata Music Next · newest: $V — $N"
+          fi
