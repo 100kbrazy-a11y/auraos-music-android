@@ -750,6 +750,171 @@ def fullscreen_player(s):
     s=once(s,'Box(Modifier.fillMaxSize().coverShadow(50.dp, cs)) { Art(x.cover, null, Modifier.fillMaxSize(), cs, phName = x.album) }','Box(Modifier.fillMaxSize().coverShadow(50.dp, cs)) { Art(x.cover, null, Modifier.fillMaxSize(), cs, phName = x.album, prominentLoading = true) }')
     return s
 
+
+SHAPE_VERSION = '2.29.8'
+SHAPE_NAME = 'The Cohesive Update'
+SHAPE_MARK = '// COHESIVE-2.29.8: shape-fitted song details and expressive player paging\n'
+SHAPE_NOTES = [
+    'Redesigned the flipped fullscreen cover: an accent-colored outline, centered title and artist, and compact metadata arranged in a shape-aware layout.',
+    'Song details fit inside the actual artwork silhouette, including circular and expressive shapes. Text scales with available space, wraps instead of being clipped, and additional details remain scrollable.',
+    'Fullscreen Lyrics, Current Song and Artist pages smoothly shrink toward 74% when unfocused and grow back to full size as they approach the center. The scale follows your swipe directly with eased motion and a bottom-weighted pivot.',
+    'Tab taps use interruptible, eased paging. Reduced-motion preferences, cover flip, swipe-to-skip, artwork previews and previous performance improvements are preserved.'
+]
+
+
+def expressive_player(s):
+    s=once(s, 'import androidx.compose.ui.graphics.Shape\n', 'import androidx.compose.ui.graphics.Shape\nimport androidx.compose.ui.graphics.Path\nimport androidx.compose.ui.graphics.TransformOrigin\nimport androidx.compose.ui.graphics.asAndroidPath\n')
+    s=once(s, 'import androidx.compose.ui.platform.LocalDensity\n', 'import androidx.compose.ui.platform.LocalDensity\nimport androidx.compose.ui.platform.LocalLayoutDirection\n')
+    s=once(s, '    val cs: Shape = when (shape) { 1 -> CircleShape; 2 -> RoundedCornerShape(2.dp); 3 -> playfulShape(s.cover.ifEmpty { s.album.ifEmpty { s.title } }); else -> RoundedCornerShape(rad.dp) }', '''    // Resolve the same shape Art previously drew, then use it on BOTH faces.
+    // A neighboring song also has its own shape instead of borrowing the current one.
+    val libraryShape = Cfg.artShape.use()
+    fun faceShape(song: Song): Shape {
+        val configured: Shape = when (shape) {
+            1 -> CircleShape; 2 -> RoundedCornerShape(2.dp)
+            3 -> playfulShape(song.cover.ifEmpty { song.album.ifEmpty { song.title } })
+            else -> RoundedCornerShape(rad.dp)
+        }
+        return if (libraryShape == 3 && configured !is MorphShape) playfulShape(song.cover.ifEmpty { song.album }) else configured
+    }
+    val cs = remember(shape, rad, libraryShape, s.cover, s.album, s.title) { faceShape(s) }''')
+    s=once(s, '{ Art(s.cover, null, Modifier.fillMaxSize(), cs, phName = s.album, prominentLoading = true) }', '{ Art(s.cover, null, Modifier.fillMaxSize(), cs, phName = s.album, square = false, prominentLoading = true) }')
+    s=once(s, '                Box(Modifier.fillMaxSize().coverShadow(50.dp, cs)) { Art(x.cover, null, Modifier.fillMaxSize(), cs, phName = x.album, prominentLoading = true) }', '''                val incomingShape = remember(shape, rad, libraryShape, x.cover, x.album, x.title) { faceShape(x) }
+                Box(Modifier.fillMaxSize().coverShadow(50.dp, incomingShape)) {
+                    Art(x.cover, null, Modifier.fillMaxSize(), incomingShape, phName = x.album, square = false, prominentLoading = true)
+                }''')
+    s=once(s, '{ CoverBack(s) }', '{ CoverBack(s, cs) }')
+    s=once(s, '''    val go: (Int) -> Unit = remember(pager, scope) { { p -> scope.launch { pager.slideTo(p) }; Unit } }
+    var warmed by remember { mutableStateOf(false) }''', '''    val motion by Prefs.motion.collectAsState()
+    val go: (Int) -> Unit = remember(pager, scope) { { p ->
+        scope.launch {
+            val target = p.coerceIn(0, 2)
+            if (!Prefs.motion.value) pager.scrollToPage(target)
+            else {
+                val hops = kotlin.math.abs(target - pager.currentPage).coerceIn(1, 2)
+                pager.animateScrollToPage(target, animationSpec = Motion.move(310 + 110 * hops))
+            }
+        }; Unit
+    } }
+    var warmed by remember { mutableStateOf(false) }''')
+    s=once(s, '''                    val off = kotlin.math.abs(pager.currentPage - page + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+                    alpha = 1f - 0.65f * off; val k = 1f - 0.04f * off; scaleX = k; scaleY = k''', '''                    // The only driver is pager position. No delayed per-page springs, remeasure,
+                    // or animation launched from scrolling. Slow in/out without lagging a finger.
+                    val off = kotlin.math.abs(pager.currentPage - page + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+                    val eased = if (motion) off * off * (3f - 2f * off) else 0f
+                    val k = 1f - 0.26f * eased
+                    transformOrigin = TransformOrigin(0.5f, 0.94f)
+                    scaleX = k; scaleY = k
+                    alpha = 1f - 0.30f * eased''')
+    start=s.index('/** the back of the cover: the song\'s details over its blurred, mirrored artwork (#np .face.back) */')
+    if s[start:].count('fun CoverBack(')!=1: raise ValueError('Unexpected cover-back source')
+    old=s[start:]
+    if not old.rstrip().endswith('}'): raise ValueError('Unexpected end of PlayerUi.kt')
+    # Preserve every unrelated player function: CoverBack is the terminal function in the audited file.
+    return s[:start]+'''/** Find a centered text rectangle fully inside the real cover outline. The small
+ * safety margin includes the outline stroke. Only recomputed on shape/size changes,
+ * never during a swipe or a graphics-layer flip. */
+private fun coverBackFit(shape: Shape, width: Int, height: Int, density: Density, direction: LayoutDirection): Pair<Float, Float> {
+    if (width < 2 || height < 2) return 0.5f to 0.5f
+    val outline = shape.createOutline(Size(width.toFloat(), height.toFloat()), direction, density)
+    val path = when (outline) {
+        is Outline.Generic -> outline.path
+        is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
+        is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
+    }
+    val region = android.graphics.Region()
+    region.setPath(path.asAndroidPath(), android.graphics.Region(0, 0, width, height))
+    if (region.isEmpty) return 0.35f to 0.35f
+    val test = android.graphics.Region()
+    val marginX = maxOf(1, (width * 0.035f).roundToInt())
+    val marginY = maxOf(1, (height * 0.035f).roundToInt())
+    fun inside(w: Float, h: Float): Boolean {
+        val l = ((width * (1f - w) / 2f).roundToInt() - marginX).coerceAtLeast(0)
+        val r = ((width * (1f + w) / 2f).roundToInt() + marginX).coerceAtMost(width)
+        val t = ((height * (1f - h) / 2f).roundToInt() - marginY).coerceAtLeast(0)
+        val b = ((height * (1f + h) / 2f).roundToInt() + marginY).coerceAtMost(height)
+        test.set(l, t, r, b)
+        test.op(region, android.graphics.Region.Op.DIFFERENCE)
+        return test.isEmpty
+    }
+    var bestW = 0.2f; var bestH = 0.2f; var best = -1f
+    // Search several heights and binary-search their maximum safe widths. Prefer a
+    // balanced rectangle rather than a long narrow strip, so two columns can fit.
+    for (step in 5..18) {
+        val h = step * 0.05f
+        var lo = 0f; var hi = 0.90f
+        repeat(9) { val mid = (lo + hi) / 2f; if (inside(mid, h)) lo = mid else hi = mid }
+        if (lo < 0.12f) continue
+        val aspect = (lo * width) / (h * height)
+        val balance = if (aspect < 0.75f) (aspect / 0.75f).coerceIn(0.35f, 1f) else if (aspect > 1.6f) (1.6f / aspect).coerceIn(0.35f, 1f) else 1f
+        val score = lo * h * balance
+        if (score > best) { best = score; bestW = lo; bestH = h }
+    }
+    return bestW to bestH
+}
+
+/** The reverse face is a tinted info card, not text clipped to a decorative shape. */
+@Composable
+fun CoverBack(s: Song, shape: Shape = RoundedCornerShape(18.dp)) {
+    val a = accent
+    val library by Store.songs.collectAsState()
+    val rows = remember(s, library) {
+        val j = s.j
+        val al = library.count { it.albumKey == s.albumKey && s.album.isNotBlank() }
+        fun o(k: String) = j.optString(k).takeIf { it.isNotBlank() && it != "0" && it != "null" } ?: ""
+        listOf(
+            "Album" to s.album,
+            "Length" to (if (s.durMs > 0) fmt(s.durMs) else ""),
+            "Format" to o("codec").ifBlank { s.ext.uppercase(java.util.Locale.ROOT) },
+            "Track" to (if (s.track > 0) "${s.track}${if (al > 0) " of $al" else ""}" else ""),
+            "Released" to s.year, "Genre" to s.genre,
+            "Album artist" to (if (s.albumartist.isNotBlank() && s.albumartist != s.artist) s.albumartist else ""),
+            "Disc" to (if (s.disc > 0) "${s.disc}" else ""),
+            "BPM" to o("bpm"), "Composer" to o("composer"), "Label" to o("label"),
+            "Copyright" to o("copyright"), "ISRC" to o("isrc"),
+            "File size" to (j.optLong("size").takeIf { it > 0 }?.let { fmtSize(it) } ?: ""),
+            "Added" to (j.optLong("added").takeIf { it > 0 }?.let { java.text.DateFormat.getDateInstance().format(java.util.Date(it)) } ?: "")
+        ).filter { it.second.isNotBlank() }
+    }
+    val bg = remember(a) { Brush.verticalGradient(listOf(mix(a, 0.24f, Color(0xFF111014)), mix(a, 0.09f, Color(0xFF0B0A0D)))) }
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    BoxWithConstraints(Modifier.fillMaxSize().clip(shape).background(bg), contentAlignment = Alignment.Center) {
+        val w = with(density) { maxWidth.roundToPx() }
+        val h = with(density) { maxHeight.roundToPx() }
+        val fit = remember(shape, w, h, density, direction) { coverBackFit(shape, w, h, density, direction) }
+        val safeW = maxWidth * fit.first
+        val safeH = maxHeight * fit.second
+        val typeScale = (minOf(safeW.value, safeH.value) / 175f).coerceIn(0.72f, 1.18f)
+        val columns = if (safeW.value >= 142f * density.fontScale) 2 else 1
+        val scroll = key(s.id) { rememberScrollState() }
+        // The bounded viewport is wholly inside the silhouette. Long titles, large
+        // system text, and extra tags scroll within it rather than disappearing at edges.
+        Column(Modifier.size(safeW, safeH).verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy((7f * typeScale).dp, Alignment.CenterVertically)) {
+            T(s.title.ifBlank { "Unknown Title" }, (20f * typeScale).sp, W800, a, Modifier.fillMaxWidth(), lines = Int.MAX_VALUE, align = TextAlign.Center)
+            T(s.artist.ifBlank { "Unknown Artist" }, (12.5f * typeScale).sp, W650, Color.White.copy(alpha = 0.85f), Modifier.fillMaxWidth(), lines = Int.MAX_VALUE, align = TextAlign.Center)
+            if (rows.isNotEmpty()) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(a.copy(alpha = 0.30f)))
+                rows.chunked(columns).forEach { group ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy((9f * typeScale).dp)) {
+                        group.forEach { (label, value) ->
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                T(label, (10.5f * typeScale).sp, W650, a.copy(alpha = 0.9f), Modifier.fillMaxWidth(), lines = Int.MAX_VALUE, align = TextAlign.Center)
+                                T(value, (13f * typeScale).sp, W700, Color.White, Modifier.fillMaxWidth(), lines = Int.MAX_VALUE, align = TextAlign.Center)
+                            }
+                        }
+                        repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+        // A draw-only border follows the same outline as the artwork, not a rectangle.
+        Box(Modifier.matchParentSize().border(2.dp, a.copy(alpha = 0.88f), shape))
+    }
+}
+'''
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=pathlib.Path,default=ROOT);p.add_argument('--check',action='store_true');p.add_argument('--artifact',type=pathlib.Path);p.add_argument('--allow-changed-base',action='store_true',help='Advanced: only if you have manually reviewed the source changes; exact anchors are still required.')
     a=p.parse_args(); root=a.root.resolve(); outputs={}; allfiles=[]
@@ -767,7 +932,7 @@ def main():
         if not (root/rel).is_file(): raise ValueError(f'Missing new source file: {rel}')
         allfiles.append(rel)
     rel_data=json.loads((root/RELEASE).read_text(encoding='utf-8')); releases=rel_data['releases'];allfiles.append(RELEASE)
-    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION,MARKER_VERSION,SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION):
+    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION,MARKER_VERSION,SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION):
         if releases[0]['version']!='2.28.0': raise ValueError(f"Expected 2.28.0; found {releases[0]['version']}. Refusing to overwrite release history.")
         releases.insert(0,{'version':VERSION,'name':NAME,'date':'2026-12-15','notes':NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
@@ -783,7 +948,7 @@ def main():
     if releases[0]['version'] == VERSION:
         releases.insert(0,{'version':FIX_VERSION,'name':FIX_NAME,'date':'2026-12-15','notes':FIX_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION):
+    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in PERF_FUNCS.items():
         rel=BASE/name
@@ -796,7 +961,7 @@ def main():
     if releases[0]['version'] == FIX_VERSION:
         releases.insert(0,{'version':PERF_VERSION,'name':PERF_NAME,'date':'2026-12-15','notes':PERF_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION):
+    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in LYRIC_FUNCS.items():
         rel=BASE/name
@@ -811,7 +976,7 @@ def main():
     if releases[0]['version'] == PERF_VERSION:
         releases.insert(0,{'version':LYRIC_VERSION,'name':LYRIC_NAME,'date':'2026-12-15','notes':LYRIC_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION):
+    elif releases[0]['version'] not in (LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'LyricsCarousel.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -825,7 +990,7 @@ def main():
     if releases[0]['version'] == LYRIC_VERSION:
         releases.insert(0,{'version':MARKER_VERSION,'name':MARKER_NAME,'date':'2026-12-15','notes':MARKER_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION):
+    elif releases[0]['version'] not in (MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in SMOOTH_FUNCS.items():
         rel=BASE/name
@@ -840,7 +1005,7 @@ def main():
     if releases[0]['version'] == MARKER_VERSION:
         releases.insert(0,{'version':SMOOTH_VERSION,'name':SMOOTH_NAME,'date':'2026-12-16','notes':SMOOTH_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION):
+    elif releases[0]['version'] not in (SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'PlayerUi.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -854,7 +1019,7 @@ def main():
     if releases[0]['version'] == SMOOTH_VERSION:
         releases.insert(0,{'version':SWIPE_VERSION,'name':SWIPE_NAME,'date':'2026-12-16','notes':SWIPE_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SWIPE_VERSION, FULLCOVER_VERSION):
+    elif releases[0]['version'] not in (SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (('Ui.kt','06714494d9628d6c281c7385e96ba5078511692e', fullscreen_ui), ('PlayerUi.kt','c082efef5a2f929e951446358fba6970931a9dc6', fullscreen_player)):
         rel=BASE/name
@@ -869,7 +1034,21 @@ def main():
     if releases[0]['version'] == SWIPE_VERSION:
         releases.insert(0,{'version':FULLCOVER_VERSION,'name':FULLCOVER_NAME,'date':'2026-12-16','notes':FULLCOVER_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] != FULLCOVER_VERSION:
+    elif releases[0]['version'] not in (FULLCOVER_VERSION, SHAPE_VERSION):
+        raise ValueError('Unexpected release version; refusing to downgrade.')
+    rel=BASE/'PlayerUi.kt'
+    if rel not in allfiles: allfiles.append(rel)
+    data=outputs[rel] if rel in outputs else (root/rel).read_bytes()
+    source=data.decode('utf-8')
+    if SHAPE_MARK.strip() not in source:
+        if blob(data) != 'd1dcc3dd2319b28d3b4ca5dfb5999cc3e6475214' and not a.allow_changed_base:
+            raise ValueError(f'{rel} changed since the prepared 2.29.7 source; refusing to overwrite newer code.')
+        result=expressive_player(source)
+        outputs[rel]=once(result,'package com.auraos.music.next',SHAPE_MARK+'package com.auraos.music.next').encode('utf-8')
+    if releases[0]['version'] == FULLCOVER_VERSION:
+        releases.insert(0,{'version':SHAPE_VERSION,'name':SHAPE_NAME,'date':'2026-12-16','notes':SHAPE_NOTES})
+        outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
+    elif releases[0]['version'] != SHAPE_VERSION:
         raise ValueError('Unexpected release version; refusing to downgrade.')
     print(f'Validated {len(allfiles)} source/release paths; {len(outputs)} need integration.')
     if a.check: return
@@ -881,7 +1060,7 @@ def main():
         with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
             for rel in allfiles: z.write(root/rel,rel.as_posix())
         print(f'Full drop-in replacement files: {dest}')
-    print(f'Strata Music {FULLCOVER_VERSION} — {FULLCOVER_NAME} ready for the Android build.')
+    print(f'Strata Music {SHAPE_VERSION} — {SHAPE_NAME} ready for the Android build.')
 if __name__=='__main__':
     try: main()
     except Exception as e: print(f'COHESIVE UPDATE STOPPED: {e}',file=sys.stderr);sys.exit(1)
