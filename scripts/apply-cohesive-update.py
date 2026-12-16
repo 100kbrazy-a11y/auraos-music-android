@@ -705,6 +705,25 @@ def smooth_lyricscarousel(s):
 
 SMOOTH_FUNCS = {'PlayerUi.kt': smooth_playerui, 'NextActivity.kt': smooth_nextactivity, 'LyricsCarousel.kt': smooth_lyricscarousel}
 
+SWIPE_VERSION = '2.29.6'
+SWIPE_NAME = 'The Cohesive Update'
+SWIPE_MARK = '// COHESIVE-2.29.6: atomic song swipe handoff and stable artwork slots\n'
+SWIPE_NOTES = [
+    'Fixed a timing race that could flash another song’s artwork and title when swiping the media bar to skip tracks.',
+    'The incoming song keeps its artwork identity as it moves into the current slot. Swipe position resets atomically with the queue index, including repeat wraparound and duplicate tracks.',
+    'Stale gesture animations are cancelled when playback changes tracks. The original swipe motion, haptics, progressive artwork loading and previous performance improvements remain intact.'
+]
+
+def swipe_player(s):
+    start=s.index('fun SongSwiper(')
+    end=s.index("/** the media bar's row",start)
+    block=s[start:end]
+    block=once(block,'    val scope = rememberCoroutineScope()\n    val dx = remember { Animatable(0f) }\n    var w by remember { mutableStateOf(1f) }\n    val g = with(LocalDensity.current) { gap.toPx() }\n    LaunchedEffect(cur.id) { dx.snapTo(0f) }',"    // When the queue index changes, the new slot is already centred on its first frame.\n    // Cancel the previous track's settling/reset jobs rather than resetting after a draw.\n    val scope = key(i, cur.id) { rememberCoroutineScope() }\n    val dx = remember(i, cur.id) { Animatable(0f) }\n    val direction by remember(dx) { derivedStateOf { when { dx.value > 0f -> 1; dx.value < 0f -> -1; else -> 0 } } }\n    var w by remember { mutableStateOf(1f) }\n    val g = with(LocalDensity.current) { gap.toPx() }\n    val doubleTap by rememberUpdatedState(onDouble)\n    val singleTap by rememberUpdatedState(onTap)")
+    block=once(block,'.pointerInput(Unit) {','.pointerInput(dx, curve, g) {')
+    block=once(block,'Modifier.pointerInput(onTap != null) {\n            detectTapGestures(onDoubleTap = onDouble?.let { f -> { _: Offset -> f() } }, onTap = onTap?.let { f -> { _: Offset -> f() } })','Modifier.pointerInput(onTap != null, onDouble != null) {\n            detectTapGestures(onDoubleTap = if (onDouble != null) ({ _: Offset -> doubleTap?.invoke(); Unit }) else null,\n                onTap = if (onTap != null) ({ _: Offset -> singleTap?.invoke(); Unit }) else null)')
+    block=once(block,'        if (prev != null && dx.value > 0f) Box(Modifier.matchParentSize().slot(-1)) { content(prev) }\n        Box(Modifier.matchParentSize().slot(0)) { content(cur) }\n        if (next != null && dx.value < 0f) Box(Modifier.matchParentSize().slot(1)) { content(next) }',"        // Key by the actual queue occurrence, not by its relative screen slot. The incoming\n        // card moves from +/-1 to 0 without recycling a different song's painter or title.\n        // Only the visible neighbour is composed; offset updates remain in layout/draw.\n        for (k in -1..1) {\n            val song = when (k) {\n                -1 -> if (direction > 0) prev else null\n                0 -> cur\n                else -> if (direction < 0) next else null\n            } ?: continue\n            val queueIndex = when {\n                k < 0 && i == 0 -> q.lastIndex\n                k > 0 && i == q.lastIndex -> 0\n                else -> i + k\n            }\n            key(queueIndex, song.id) {\n                Box(Modifier.matchParentSize().slot(k)) { content(song) }\n            }\n        }")
+    return s[:start]+block+s[end:]
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=pathlib.Path,default=ROOT);p.add_argument('--check',action='store_true');p.add_argument('--artifact',type=pathlib.Path);p.add_argument('--allow-changed-base',action='store_true',help='Advanced: only if you have manually reviewed the source changes; exact anchors are still required.')
     a=p.parse_args(); root=a.root.resolve(); outputs={}; allfiles=[]
@@ -722,7 +741,7 @@ def main():
         if not (root/rel).is_file(): raise ValueError(f'Missing new source file: {rel}')
         allfiles.append(rel)
     rel_data=json.loads((root/RELEASE).read_text(encoding='utf-8')); releases=rel_data['releases'];allfiles.append(RELEASE)
-    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION,MARKER_VERSION,SMOOTH_VERSION):
+    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION,MARKER_VERSION,SMOOTH_VERSION, SWIPE_VERSION):
         if releases[0]['version']!='2.28.0': raise ValueError(f"Expected 2.28.0; found {releases[0]['version']}. Refusing to overwrite release history.")
         releases.insert(0,{'version':VERSION,'name':NAME,'date':'2026-12-15','notes':NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
@@ -738,7 +757,7 @@ def main():
     if releases[0]['version'] == VERSION:
         releases.insert(0,{'version':FIX_VERSION,'name':FIX_NAME,'date':'2026-12-15','notes':FIX_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION):
+    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in PERF_FUNCS.items():
         rel=BASE/name
@@ -751,7 +770,7 @@ def main():
     if releases[0]['version'] == FIX_VERSION:
         releases.insert(0,{'version':PERF_VERSION,'name':PERF_NAME,'date':'2026-12-15','notes':PERF_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION):
+    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in LYRIC_FUNCS.items():
         rel=BASE/name
@@ -766,7 +785,7 @@ def main():
     if releases[0]['version'] == PERF_VERSION:
         releases.insert(0,{'version':LYRIC_VERSION,'name':LYRIC_NAME,'date':'2026-12-15','notes':LYRIC_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION):
+    elif releases[0]['version'] not in (LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'LyricsCarousel.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -780,7 +799,7 @@ def main():
     if releases[0]['version'] == LYRIC_VERSION:
         releases.insert(0,{'version':MARKER_VERSION,'name':MARKER_NAME,'date':'2026-12-15','notes':MARKER_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (MARKER_VERSION, SMOOTH_VERSION):
+    elif releases[0]['version'] not in (MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in SMOOTH_FUNCS.items():
         rel=BASE/name
@@ -795,7 +814,21 @@ def main():
     if releases[0]['version'] == MARKER_VERSION:
         releases.insert(0,{'version':SMOOTH_VERSION,'name':SMOOTH_NAME,'date':'2026-12-16','notes':SMOOTH_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] != SMOOTH_VERSION:
+    elif releases[0]['version'] not in (SMOOTH_VERSION, SWIPE_VERSION):
+        raise ValueError('Unexpected release version; refusing to downgrade.')
+    rel=BASE/'PlayerUi.kt'
+    if rel not in allfiles: allfiles.append(rel)
+    data=outputs[rel] if rel in outputs else (root/rel).read_bytes()
+    source=data.decode('utf-8')
+    if SWIPE_MARK.strip() not in source:
+        if blob(data) != 'b4d1ed7dee55ee08dc72f240cd727e427ff30e51' and not a.allow_changed_base:
+            raise ValueError(f'{rel} changed since the verified 2.29.5 build; refusing to overwrite newer code.')
+        result=swipe_player(source)
+        outputs[rel]=once(result,'package com.auraos.music.next',SWIPE_MARK+'package com.auraos.music.next').encode('utf-8')
+    if releases[0]['version'] == SMOOTH_VERSION:
+        releases.insert(0,{'version':SWIPE_VERSION,'name':SWIPE_NAME,'date':'2026-12-16','notes':SWIPE_NOTES})
+        outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
+    elif releases[0]['version'] != SWIPE_VERSION:
         raise ValueError('Unexpected release version; refusing to downgrade.')
     print(f'Validated {len(allfiles)} source/release paths; {len(outputs)} need integration.')
     if a.check: return
@@ -807,7 +840,7 @@ def main():
         with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
             for rel in allfiles: z.write(root/rel,rel.as_posix())
         print(f'Full drop-in replacement files: {dest}')
-    print(f'Strata Music {SMOOTH_VERSION} — {SMOOTH_NAME} ready for the Android build.')
+    print(f'Strata Music {SWIPE_VERSION} — {SWIPE_NAME} ready for the Android build.')
 if __name__=='__main__':
     try: main()
     except Exception as e: print(f'COHESIVE UPDATE STOPPED: {e}',file=sys.stderr);sys.exit(1)
