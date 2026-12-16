@@ -724,6 +724,32 @@ def swipe_player(s):
     block=once(block,'        if (prev != null && dx.value > 0f) Box(Modifier.matchParentSize().slot(-1)) { content(prev) }\n        Box(Modifier.matchParentSize().slot(0)) { content(cur) }\n        if (next != null && dx.value < 0f) Box(Modifier.matchParentSize().slot(1)) { content(next) }',"        // Key by the actual queue occurrence, not by its relative screen slot. The incoming\n        // card moves from +/-1 to 0 without recycling a different song's painter or title.\n        // Only the visible neighbour is composed; offset updates remain in layout/draw.\n        for (k in -1..1) {\n            val song = when (k) {\n                -1 -> if (direction > 0) prev else null\n                0 -> cur\n                else -> if (direction < 0) next else null\n            } ?: continue\n            val queueIndex = when {\n                k < 0 && i == 0 -> q.lastIndex\n                k > 0 && i == q.lastIndex -> 0\n                else -> i + k\n            }\n            key(queueIndex, song.id) {\n                Box(Modifier.matchParentSize().slot(k)) { content(song) }\n            }\n        }")
     return s[:start]+block+s[end:]
 
+
+FULLCOVER_VERSION = '2.29.7'
+FULLCOVER_NAME = 'The Cohesive Update'
+FULLCOVER_MARK = '// COHESIVE-2.29.7: fullscreen cover loading indicator\n'
+FULLCOVER_NOTES = [
+    'The fullscreen player now shows the same progressive loading treatment as the rest of Strata while the high-resolution current-song artwork is still loading.',
+    'A larger three-dot wave stays visible over the low-quality preview in the fullscreen cover until the sharp image finishes loading, so the current song never looks stalled or blank.',
+    'Mini-player, list artwork, swipe handoff fixes and all previous Cohesive Update improvements are preserved.'
+]
+
+def fullscreen_ui(s):
+    s=once(s,'private fun ArtworkLoadingDots(modifier: Modifier = Modifier) {','private fun ArtworkLoadingDots(modifier: Modifier = Modifier, prominent: Boolean = false) {')
+    s=once(s,'    Canvas(modifier.size(width = 29.dp, height = 16.dp)) {','    Canvas(modifier.size(width = if (prominent) 38.dp else 29.dp, height = if (prominent) 22.dp else 16.dp)) {')
+    s=once(s,'        drawRoundRect(Color.Black.copy(alpha = 0.40f), cornerRadius = CornerRadius(size.height / 2))','        drawRoundRect(Color.Black.copy(alpha = if (prominent) 0.52f else 0.40f), cornerRadius = CornerRadius(size.height / 2))')
+    s=once(s,'private fun ProgressiveArtwork(file: File, ph: Ic, iconSize: Dp, modifier: Modifier = Modifier) {','private fun ProgressiveArtwork(file: File, ph: Ic, iconSize: Dp, modifier: Modifier = Modifier, prominentLoading: Boolean = false) {')
+    s=once(s,'            if (showDots && loading) ArtworkLoadingDots()','            if (showDots && loading) ArtworkLoadingDots(prominent = prominentLoading)')
+    s=once(s,'fun Art(cover: String, size: Dp?, modifier: Modifier = Modifier, shape: Shape = artShapeDefault(), ph: Ic = Ic.Note, phName: String = "", square: Boolean = true, selection: Int = 0) {','fun Art(cover: String, size: Dp?, modifier: Modifier = Modifier, shape: Shape = artShapeDefault(), ph: Ic = Ic.Note, phName: String = "", square: Boolean = true, selection: Int = 0, prominentLoading: Boolean = false) {')
+    s=once(s,'            ProgressiveArtwork(f, ph, size?.times(0.38f) ?: 42.dp, Modifier.matchParentSize())','            ProgressiveArtwork(f, ph, size?.times(0.38f) ?: 42.dp, Modifier.matchParentSize(), prominentLoading = prominentLoading)')
+    return s
+
+
+def fullscreen_player(s):
+    s=once(s,'{ Art(s.cover, null, Modifier.fillMaxSize(), cs, phName = s.album) }','{ Art(s.cover, null, Modifier.fillMaxSize(), cs, phName = s.album, prominentLoading = true) }')
+    s=once(s,'Box(Modifier.fillMaxSize().coverShadow(50.dp, cs)) { Art(x.cover, null, Modifier.fillMaxSize(), cs, phName = x.album) }','Box(Modifier.fillMaxSize().coverShadow(50.dp, cs)) { Art(x.cover, null, Modifier.fillMaxSize(), cs, phName = x.album, prominentLoading = true) }')
+    return s
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=pathlib.Path,default=ROOT);p.add_argument('--check',action='store_true');p.add_argument('--artifact',type=pathlib.Path);p.add_argument('--allow-changed-base',action='store_true',help='Advanced: only if you have manually reviewed the source changes; exact anchors are still required.')
     a=p.parse_args(); root=a.root.resolve(); outputs={}; allfiles=[]
@@ -741,7 +767,7 @@ def main():
         if not (root/rel).is_file(): raise ValueError(f'Missing new source file: {rel}')
         allfiles.append(rel)
     rel_data=json.loads((root/RELEASE).read_text(encoding='utf-8')); releases=rel_data['releases'];allfiles.append(RELEASE)
-    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION,MARKER_VERSION,SMOOTH_VERSION, SWIPE_VERSION):
+    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION,MARKER_VERSION,SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION):
         if releases[0]['version']!='2.28.0': raise ValueError(f"Expected 2.28.0; found {releases[0]['version']}. Refusing to overwrite release history.")
         releases.insert(0,{'version':VERSION,'name':NAME,'date':'2026-12-15','notes':NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
@@ -757,7 +783,7 @@ def main():
     if releases[0]['version'] == VERSION:
         releases.insert(0,{'version':FIX_VERSION,'name':FIX_NAME,'date':'2026-12-15','notes':FIX_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION):
+    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in PERF_FUNCS.items():
         rel=BASE/name
@@ -770,7 +796,7 @@ def main():
     if releases[0]['version'] == FIX_VERSION:
         releases.insert(0,{'version':PERF_VERSION,'name':PERF_NAME,'date':'2026-12-15','notes':PERF_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION):
+    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in LYRIC_FUNCS.items():
         rel=BASE/name
@@ -785,7 +811,7 @@ def main():
     if releases[0]['version'] == PERF_VERSION:
         releases.insert(0,{'version':LYRIC_VERSION,'name':LYRIC_NAME,'date':'2026-12-15','notes':LYRIC_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION):
+    elif releases[0]['version'] not in (LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'LyricsCarousel.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -799,7 +825,7 @@ def main():
     if releases[0]['version'] == LYRIC_VERSION:
         releases.insert(0,{'version':MARKER_VERSION,'name':MARKER_NAME,'date':'2026-12-15','notes':MARKER_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION):
+    elif releases[0]['version'] not in (MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in SMOOTH_FUNCS.items():
         rel=BASE/name
@@ -814,7 +840,7 @@ def main():
     if releases[0]['version'] == MARKER_VERSION:
         releases.insert(0,{'version':SMOOTH_VERSION,'name':SMOOTH_NAME,'date':'2026-12-16','notes':SMOOTH_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SMOOTH_VERSION, SWIPE_VERSION):
+    elif releases[0]['version'] not in (SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'PlayerUi.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -828,7 +854,22 @@ def main():
     if releases[0]['version'] == SMOOTH_VERSION:
         releases.insert(0,{'version':SWIPE_VERSION,'name':SWIPE_NAME,'date':'2026-12-16','notes':SWIPE_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] != SWIPE_VERSION:
+    elif releases[0]['version'] not in (SWIPE_VERSION, FULLCOVER_VERSION):
+        raise ValueError('Unexpected release version; refusing to downgrade.')
+    for name, expected, transform in (('Ui.kt','06714494d9628d6c281c7385e96ba5078511692e', fullscreen_ui), ('PlayerUi.kt','c082efef5a2f929e951446358fba6970931a9dc6', fullscreen_player)):
+        rel=BASE/name
+        if rel not in allfiles: allfiles.append(rel)
+        data=outputs[rel] if rel in outputs else (root/rel).read_bytes()
+        source=data.decode('utf-8')
+        if FULLCOVER_MARK.strip() in source: continue
+        if blob(data) != expected and not a.allow_changed_base:
+            raise ValueError(f'{rel} changed since the verified 2.29.6 build; refusing to overwrite newer code.')
+        result=transform(source)
+        outputs[rel]=once(result,'package com.auraos.music.next',FULLCOVER_MARK+'package com.auraos.music.next').encode('utf-8')
+    if releases[0]['version'] == SWIPE_VERSION:
+        releases.insert(0,{'version':FULLCOVER_VERSION,'name':FULLCOVER_NAME,'date':'2026-12-16','notes':FULLCOVER_NOTES})
+        outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
+    elif releases[0]['version'] != FULLCOVER_VERSION:
         raise ValueError('Unexpected release version; refusing to downgrade.')
     print(f'Validated {len(allfiles)} source/release paths; {len(outputs)} need integration.')
     if a.check: return
@@ -840,7 +881,7 @@ def main():
         with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
             for rel in allfiles: z.write(root/rel,rel.as_posix())
         print(f'Full drop-in replacement files: {dest}')
-    print(f'Strata Music {SWIPE_VERSION} — {SWIPE_NAME} ready for the Android build.')
+    print(f'Strata Music {FULLCOVER_VERSION} — {FULLCOVER_NAME} ready for the Android build.')
 if __name__=='__main__':
     try: main()
     except Exception as e: print(f'COHESIVE UPDATE STOPPED: {e}',file=sys.stderr);sys.exit(1)
