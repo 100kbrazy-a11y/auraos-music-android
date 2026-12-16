@@ -559,6 +559,89 @@ def perf_activity(s):
 PERF_FUNCS = {'Ui.kt': perf_ui, 'Library.kt': perf_library, 'NextActivity.kt': perf_activity}
 
 
+LYRIC_VERSION = '2.29.3'
+LYRIC_NAME = 'The Cohesive Update'
+LYRIC_MARK = '// COHESIVE-2.29.3: lyric focus marker and native fling scrolling\n'
+LYRIC_NOTES = [
+    'A tiny Material Expressive accent shape marks the primary currently sung line in synced lyrics, without shifting the lyric text or its word timing.',
+    'Manual lyric scrolling now has native momentum: flick to glide through lines, touch again to stop or change direction, and tap a line to seek as before.',
+    'Auto-follow waits until dragging and momentum scrolling have finished, then gently returns to the current lyric after a short pause.',
+    'The existing lyric curve, overlapping ad-libs, word highlights, gap dots and previous Cohesive Update improvements remain intact.'
+]
+
+def lyric_carousel(s):
+    s=once(s,'import androidx.compose.foundation.gestures.detectVerticalDragGestures', '''import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable''')
+    s=once(s,'import androidx.compose.ui.input.pointer.pointerInput\n','')
+    s=once(s,'import kotlinx.coroutines.launch\n','')
+    s=between(s,'    val scroll = remember { Animatable(focusRow.toFloat()) }','    val dens = LocalDensity.current.density', '''    val scroll = remember(lines) { Animatable(focusRow.toFloat()) }
+    val wheel = remember(lines) { Animatable(focus.target) }
+    var browsing by remember(lines) { mutableStateOf(false) }
+    var manual by remember(lines) { mutableFloatStateOf(focusRow.toFloat()) }
+    var avgH by remember(lines) { mutableFloatStateOf(100f) }
+    val lastRow = (rows.size - 1).coerceAtLeast(0).toFloat()
+    // Compose's scrollable handles drag velocity, decay, cancellation and scroll bounds.
+    // Keep finger/physics updates synchronous: no coroutine per pointer movement.
+    val dragState = rememberScrollableState { delta ->
+        if (!browsing) {
+            manual = scroll.value.coerceIn(0f, lastRow)
+            browsing = true
+            Hap.soft()
+        }
+        val before = manual
+        val height = avgH.coerceAtLeast(1f)
+        manual = (before - delta / height).coerceIn(0f, lastRow)
+        (before - manual) * height
+    }
+    val bf by animateFloatAsState(if (browsing) 1f else 0f, Motion.move(260), label = "bf")
+    LaunchedEffect(focus, lines) { wheel.animateTo(focus.target, spring(0.62f, 103f)) }
+    LaunchedEffect(focusRow, browsing, lines) {
+        if (!browsing) {
+            val far = abs(focusRow - scroll.value) > 3
+            scroll.animateTo(focusRow.toFloat(), spring(0.78f, if (far) 55f else 80f))
+        }
+    }
+    // The timer is independent of the playback focus. Never fight an ongoing drag or fling.
+    LaunchedEffect(browsing, dragState.isScrollInProgress, lines) {
+        if (browsing && !dragState.isScrollInProgress) {
+            delay(2500)
+            if (!dragState.isScrollInProgress) {
+                scroll.snapTo(manual.coerceIn(0f, lastRow))
+                if (!dragState.isScrollInProgress) browsing = false
+            }
+        }
+    }
+''')
+    s=once(s,'    val shift = Cfg.lyricShift.use().toLong()', '''    val shift = Cfg.lyricShift.use().toLong()
+    val markerColor = accent
+    val markerTop = (12.dp + with(LocalDensity.current) { (fontSize * 1.22f).sp.toDp() } / 2f - 4.dp).coerceAtLeast(0.dp)
+    val markerShape = remember { playfulShape("lyric-active-line") }''')
+    s=once(s,'''                Box(base.clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { Hap.tick(); onSeek(row.line) }.padding(start = 34.dp, end = 22.dp, top = 12.dp, bottom = 12.dp)) {
+                    if (lit && sweep && ln.words.isNotEmpty() && ln.text.isNotBlank()) LiveLine(ln, live, fontSize, center, shift)
+                    else Text(ln.text.ifBlank { "♪" }, Modifier.fillMaxWidth(), color = Color.White, fontSize = fontSize.sp, fontWeight = W800, lineHeight = (fontSize * 1.22f).sp, letterSpacing = (-0.4).sp,
+                        textAlign = if (center) TextAlign.Center else TextAlign.Start, maxLines = 6)
+                }''', '''                Box(base.clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { Hap.tick(); onSeek(row.line) }) {
+                    Box(Modifier.fillMaxWidth().padding(start = 34.dp, end = 22.dp, top = 12.dp, bottom = 12.dp)) {
+                        if (lit && sweep && ln.words.isNotEmpty() && ln.text.isNotBlank()) LiveLine(ln, live, fontSize, center, shift)
+                        else Text(ln.text.ifBlank { "♪" }, Modifier.fillMaxWidth(), color = Color.White, fontSize = fontSize.sp, fontWeight = W800, lineHeight = (fontSize * 1.22f).sp, letterSpacing = (-0.4).sp,
+                            textAlign = if (center) TextAlign.Center else TextAlign.Start, maxLines = 6)
+                    }
+                    if (focus.gap < 0 && focus.main == row.line) {
+                        // Existing 34dp gutter: the 8dp marker does not change text measurements.
+                        Box(Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = markerTop).size(8.dp).background(markerColor, markerShape))
+                    }
+                }''')
+    s=between(s,'    }.pointerInput(rows.size) {','    }) { ms, c ->', '''    }.scrollable(state = dragState, orientation = Orientation.Vertical, reverseDirection = false)
+''')
+    s=once(s,'    }) { ms, c ->','    ) { ms, c ->')
+    s=once(s,'val sv = scroll.value.coerceIn(0f, (ps.size - 1).toFloat())','val sv = (if (browsing) manual else scroll.value).coerceIn(0f, (ps.size - 1).toFloat())')
+    return s
+
+LYRIC_FUNCS = {'LyricsCarousel.kt': lyric_carousel}
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=pathlib.Path,default=ROOT);p.add_argument('--check',action='store_true');p.add_argument('--artifact',type=pathlib.Path);p.add_argument('--allow-changed-base',action='store_true',help='Advanced: only if you have manually reviewed the source changes; exact anchors are still required.')
     a=p.parse_args(); root=a.root.resolve(); outputs={}; allfiles=[]
@@ -576,7 +659,7 @@ def main():
         if not (root/rel).is_file(): raise ValueError(f'Missing new source file: {rel}')
         allfiles.append(rel)
     rel_data=json.loads((root/RELEASE).read_text(encoding='utf-8')); releases=rel_data['releases'];allfiles.append(RELEASE)
-    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION):
+    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION):
         if releases[0]['version']!='2.28.0': raise ValueError(f"Expected 2.28.0; found {releases[0]['version']}. Refusing to overwrite release history.")
         releases.insert(0,{'version':VERSION,'name':NAME,'date':'2026-12-15','notes':NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
@@ -592,7 +675,7 @@ def main():
     if releases[0]['version'] == VERSION:
         releases.insert(0,{'version':FIX_VERSION,'name':FIX_NAME,'date':'2026-12-15','notes':FIX_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION):
+    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in PERF_FUNCS.items():
         rel=BASE/name
@@ -605,7 +688,22 @@ def main():
     if releases[0]['version'] == FIX_VERSION:
         releases.insert(0,{'version':PERF_VERSION,'name':PERF_NAME,'date':'2026-12-15','notes':PERF_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] != PERF_VERSION:
+    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION):
+        raise ValueError('Unexpected release version; refusing to downgrade.')
+    for name, transform in LYRIC_FUNCS.items():
+        rel=BASE/name
+        if rel not in allfiles: allfiles.append(rel)
+        data=outputs[rel] if rel in outputs else (root/rel).read_bytes()
+        source=data.decode('utf-8')
+        if LYRIC_MARK.strip() in source: continue
+        if blob(data) != 'f977aa6b7a33d0a465186c7cd9075003d11b1aa3' and not a.allow_changed_base:
+            raise ValueError(f'{rel} changed since audited snapshot; refusing to overwrite newer code.')
+        result=transform(source)
+        outputs[rel]=once(result,'package com.auraos.music.next',LYRIC_MARK+'package com.auraos.music.next').encode('utf-8')
+    if releases[0]['version'] == PERF_VERSION:
+        releases.insert(0,{'version':LYRIC_VERSION,'name':LYRIC_NAME,'date':'2026-12-15','notes':LYRIC_NOTES})
+        outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
+    elif releases[0]['version'] != LYRIC_VERSION:
         raise ValueError('Unexpected release version; refusing to downgrade.')
     print(f'Validated {len(allfiles)} source/release paths; {len(outputs)} need integration.')
     if a.check: return
@@ -617,7 +715,7 @@ def main():
         with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
             for rel in allfiles: z.write(root/rel,rel.as_posix())
         print(f'Full drop-in replacement files: {dest}')
-    print(f'Strata Music {PERF_VERSION} — {PERF_NAME} ready for the Android build.')
+    print(f'Strata Music {LYRIC_VERSION} — {LYRIC_NAME} ready for the Android build.')
 if __name__=='__main__':
     try: main()
     except Exception as e: print(f'COHESIVE UPDATE STOPPED: {e}',file=sys.stderr);sys.exit(1)
