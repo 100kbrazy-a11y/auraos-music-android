@@ -339,6 +339,226 @@ def actions_fix(s):
 FIX_FUNCS = {'Ui.kt': ui_fix, 'Library.kt': library_fix, 'NextActivity.kt': activity_fix, 'CohesiveActions.kt': actions_fix}
 
 
+PERF_VERSION = '2.29.2'
+PERF_NAME = 'The Cohesive Update'
+PERF_MARK = '// SCROLL-2.29.2: progressive artwork and smoother lists\n'
+PERF_NOTES = [
+    'Album and song artwork now shows a cached, softly blurred low-resolution preview while the sharp cover loads. A three-dot wave indicates loading and fades away when the sharp cover is ready.',
+    'First-time artwork loads show a matching colored placeholder instead of a blank tile. Small previews are generated off the UI thread, shared between songs and albums with the same cover, and reused from a bounded memory/disk cache.',
+    'Artwork decoding is sized to the actual view, with limited concurrency and a slightly larger bounded image memory cache. Off-screen image requests are cancelled by the composition.',
+    'Reduced scrolling work: album membership is indexed once per library change instead of scanning the full library for every visible album; artist search groups are computed once per result set.',
+    'List headers only recompose when their scrolled state changes, and song selection and favorite highlights observe individual row state. Paused equalizer indicators no longer run an unused animation.',
+    'Existing expressive artwork shapes, accent colors, selection outlines and motion preferences are preserved. Loading dots stop moving with reduced motion or battery saver.'
+]
+
+def perf_ui(s):
+    s=once(s, 'import coil.request.ImageRequest', '''import coil.request.ImageRequest
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import kotlinx.coroutines.sync.withPermit''')
+    s=once(s, '    private val picked by derivedStateOf { ids.toHashSet() }', '''    private val picked by derivedStateOf { ids.toHashSet() }
+    fun contains(id: String): Boolean = id in picked''')
+    s=between(s, '/** cover art, or the placeholder:', '/** .empty */', '''/** Tiny cover previews are generated on demand, off the UI thread, and shared by every screen. */
+private data class CoverPreview(val stamp: String, val bitmap: Bitmap?)
+private object CoverPreviews {
+    private val memory = object : android.util.LruCache<String, CoverPreview>(4 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: CoverPreview): Int = (value.bitmap?.allocationByteCount ?: 0) + 256
+    }
+    private val slots = kotlinx.coroutines.sync.Semaphore(2)
+    private val writes = java.util.concurrent.atomic.AtomicInteger()
+    fun peek(path: String): CoverPreview? = memory.get(path)
+    suspend fun load(ctx: Context, file: File): CoverPreview? = withContext(Dispatchers.IO) {
+        slots.withPermit {
+            if (!file.isFile || file.length() <= 0) { memory.remove(file.path); return@withPermit null }
+            val stamp = "${file.lastModified()}-${file.length()}"
+            memory.get(file.path)?.takeIf { it.stamp == stamp }?.let { return@withPermit it }
+            val dir = File(ctx.cacheDir, "cover-previews-v1")
+            val id = java.security.MessageDigest.getInstance("SHA-256").digest(file.path.toByteArray()).take(12).joinToString("") { "%02x".format(it.toInt() and 255) }
+            val disk = File(dir, "$id-$stamp.jpg")
+            val bitmap = try {
+                val saved = if (disk.isFile) android.graphics.BitmapFactory.decodeFile(disk.path) else null
+                saved ?: run {
+                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null else {
+                        var sample = 1
+                        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 96) sample *= 2
+                        val small = android.graphics.BitmapFactory.decodeFile(file.path, android.graphics.BitmapFactory.Options().apply {
+                            inSampleSize = sample; inPreferredConfig = Bitmap.Config.RGB_565
+                        })
+                        small?.let { b ->
+                            // A 20-pixel source, bilinearly enlarged, is a soft preview without a GPU blur pass.
+                            val factor = 20f / maxOf(b.width, b.height)
+                            val tiny = Bitmap.createScaledBitmap(b, (b.width * factor).roundToInt().coerceAtLeast(1), (b.height * factor).roundToInt().coerceAtLeast(1), true)
+                            val soft = Bitmap.createScaledBitmap(tiny, tiny.width * 2, tiny.height * 2, true)
+                            if (b !== tiny && b !== soft) b.recycle()
+                            if (tiny !== soft) tiny.recycle()
+                            runCatching {
+                                dir.mkdirs()
+                                val temp = File.createTempFile("preview-", ".tmp", dir)
+                                try { temp.outputStream().use { out -> check(soft.compress(Bitmap.CompressFormat.JPEG, 76, out)) }; temp.renameTo(disk) }
+                                finally { temp.delete() }
+                                if (writes.incrementAndGet() % 128 == 0) prune(dir)
+                            }
+                            soft
+                        }
+                    }
+                }
+            } catch (_: Exception) { null }
+            CoverPreview(stamp, bitmap).also { memory.put(file.path, it) }
+        }
+    }
+    private fun prune(dir: File) {
+        val entries = dir.listFiles()?.filter { it.name.endsWith(".jpg") } ?: return
+        var bytes = entries.sumOf { it.length() }; var count = entries.size
+        if (bytes <= 16L * 1024 * 1024 && count <= 12000) return
+        for (f in entries.sortedBy { it.lastModified() }) {
+            if (bytes <= 12L * 1024 * 1024 && count <= 10000) break
+            val n = f.length(); if (f.delete()) { bytes -= n; count-- }
+        }
+    }
+}
+
+/** Draw the wave directly into a small canvas, not three animated layouts. */
+@Composable
+private fun ArtworkLoadingDots(modifier: Modifier = Modifier) {
+    val motion by Prefs.motion.collectAsState(); val saving by Prefs.saving.collectAsState()
+    val phase: State<Float> = if (motion && !saving) {
+        val t = rememberInfiniteTransition(label = "art-loading")
+        t.animateFloat(0f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "wave")
+    } else remember { mutableStateOf(0f) }
+    Canvas(modifier.size(width = 29.dp, height = 16.dp)) {
+        drawRoundRect(Color.Black.copy(alpha = 0.40f), cornerRadius = CornerRadius(size.height / 2))
+        val radius = size.height * 0.105f
+        for (i in 0..2) {
+            val wave = if (motion && !saving) kotlin.math.sin((phase.value * 2f * Math.PI - i * 0.8).toDouble()).toFloat() else 0f
+            drawCircle(Color.White.copy(alpha = 0.82f + wave * 0.15f), radius, Offset(size.width * (0.25f + 0.25f * i), size.height * 0.5f - wave * size.height * 0.17f))
+        }
+    }
+}
+
+@Composable
+private fun ProgressiveArtwork(file: File, ph: Ic, iconSize: Dp, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current.applicationContext
+    // key() at the caller prevents a recycled lazy item from briefly displaying the previous cover.
+    var preview by remember { mutableStateOf(CoverPreviews.peek(file.path)) }
+    var checked by remember { mutableStateOf(preview != null) }
+    var ready by remember { mutableStateOf(preview != null) }
+    LaunchedEffect(file.path) {
+        val p = CoverPreviews.load(ctx, file)
+        preview = p; checked = true
+        // A fast fling often discards a card before this point. Don't queue an expensive sharp decode for it.
+        if (!ready && p != null) kotlinx.coroutines.delay(65)
+        ready = p != null
+    }
+    val p = preview
+    key(p?.stamp) {
+        var complete by remember { mutableStateOf(false) }
+        var failed by remember { mutableStateOf(false) }
+        var showDots by remember { mutableStateOf(false) }
+        val loading = !complete && !failed && (!checked || p != null)
+        LaunchedEffect(loading) {
+            showDots = false
+            if (loading) { kotlinx.coroutines.delay(90); showDots = true }
+        }
+        val painter = remember(p?.bitmap) { p?.bitmap?.let { BitmapPainter(it.asImageBitmap()) } }
+        Box(modifier, contentAlignment = Alignment.Center) {
+            if (painter == null && !complete) Icon(ph, size = iconSize, tint = Color.White.copy(alpha = 0.55f))
+            if (ready && p != null) {
+                val useMotion by Prefs.motion.collectAsState(); val saving by Prefs.saving.collectAsState()
+                // AsyncImage resolves the real measured view size, instead of requesting a fixed 260dp for every card.
+                val req = remember(file.path, p.stamp, useMotion, saving) {
+                    ImageRequest.Builder(ctx).data(file).memoryCacheKey("${file.path}:${p.stamp}")
+                        .crossfade(if (useMotion && !saving) 130 else 0).build()
+                }
+                AsyncImage(model = req, contentDescription = null, modifier = Modifier.matchParentSize(),
+                    placeholder = painter, error = painter, fallback = painter, contentScale = ContentScale.Crop,
+                    onSuccess = { complete = true; failed = false }, onError = { failed = true })
+            } else if (painter != null) {
+                Image(painter, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+            }
+            if (showDots && loading) ArtworkLoadingDots()
+        }
+    }
+}
+
+/** Cover art and its selection overlay always use the same Material Expressive shape. */
+@Composable
+fun Art(cover: String, size: Dp?, modifier: Modifier = Modifier, shape: Shape = artShapeDefault(), ph: Ic = Ic.Note, phName: String = "", square: Boolean = true, selection: Int = 0) {
+    val shp = if (square && shape !is MorphShape && Cfg.artShape.use() == 3) playfulShape(cover.ifEmpty { phName }) else shape
+    val m = (if (size != null) modifier.size(size) else if (square) modifier.aspectRatio(1f) else modifier).clip(shp)
+    val f = remember(cover) { if (cover.isNotEmpty()) Store.coverFile(cover) else null }
+    val c = remember(phName, cover) { nameColor(phName.ifEmpty { cover }) }
+    val brush = remember(c) { Brush.linearGradient(listOf(mix(c, 0.7f, Color.Black), mix(c, 0.35f, Color.Black))) }
+    Box(m.background(brush), contentAlignment = Alignment.Center) {
+        if (f == null) {
+            Icon(ph, size = size?.times(0.38f) ?: 42.dp, tint = Color.White.copy(alpha = 0.55f))
+        } else key(f.path) {
+            ProgressiveArtwork(f, ph, size?.times(0.38f) ?: 42.dp, Modifier.matchParentSize())
+        }
+        if (selection != 0) Box(Modifier.matchParentSize().background(accent.copy(alpha = 0.22f)).border(3.dp, accent, shp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(28.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
+                if (selection == 2) Icon(Ic.Check, size = 18.dp, tint = C.bg, strokeWidth = 3f)
+                else T("–", 20.sp, W800, C.bg)
+            }
+        }
+    }
+}
+
+''')
+    # Optimize repeated membership lookups without changing selection semantics.
+    s=once(s, '    val group = remember(library, a.key) { library.filter { it.albumKey == a.key } }', '    val group = remember(library, a.key) { AlbumMembership.of(library)[a.key].orEmpty() }')
+    s=once(s, '// ------------------------------------------------------------------ cards\n', '''// ------------------------------------------------------------------ cards
+/** One immutable index per library snapshot, shared across lazy grids and shelves. */
+private object AlbumMembership {
+    private var source: List<Song>? = null
+    private var groups: Map<String, List<Song>> = emptyMap()
+    @Synchronized fun of(library: List<Song>): Map<String, List<Song>> {
+        if (source !== library) { groups = library.groupBy { it.albumKey }; source = library }
+        return groups
+    }
+}
+''')
+    # Only observe the selected/favorite status of the specific row.
+    start=s.index('fun SongRow('); end=s.index('fun likeToast(', start)
+    row=s[start:end]
+    row=once(row,'    val favs by Store.favs.collectAsState()', '''    val favState = Store.favs.collectAsState()
+    val favorite by remember(s.id) { derivedStateOf { s.id in favState.value } }''')
+    row=once(row,'    val selecting = Sel.ids.isNotEmpty(); val picked = s.id in Sel.ids','''    val selecting by remember { derivedStateOf { Sel.ids.isNotEmpty() } }
+    val picked by remember(s.id) { derivedStateOf { Sel.contains(s.id) } }''')
+    row=once(row,'if (s.id in favs) Icon(', 'if (favorite) Icon(')
+    s=s[:start]+row+s[end:]
+    s=once(s, '    val t = rememberInfiniteTransition(label = "eq")\n    val hs = (0 until 3).map { i -> t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(420 + i * 130, easing = LinearEasing), RepeatMode.Reverse), label = "b$i") }', '''    val hs = if (playing) {
+        val t = rememberInfiniteTransition(label = "eq")
+        (0 until 3).map { i -> t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(420 + i * 130, easing = LinearEasing), RepeatMode.Reverse), label = "b$i") }
+    } else emptyList()''')
+    return s
+
+def perf_library(s):
+    # Read scroll offsets through derived state: only the header's threshold matters.
+    if s.count('val ls = rememberLazyListState()') != 7 or s.count('val gs = rememberLazyGridState()') != 1:
+        raise ValueError('Unexpected lazy-list state declarations')
+    s=s.replace('ls.scrolled','listScrolled').replace('gs.scrolled','gridScrolled')
+    s=s.replace('val ls = rememberLazyListState()', 'val ls = rememberLazyListState()\n    val listScrolled by remember(ls) { derivedStateOf { ls.scrolled } }')
+    s=once(s,'val gs = rememberLazyGridState()', 'val gs = rememberLazyGridState()\n    val gridScrolled by remember(gs) { derivedStateOf { gs.scrolled } }')
+    s=once(s, '    val hitArtists = remember(songs, t) { if (t.isEmpty()) emptyList() else Store.artists(songs).entries.filter { it.key.contains(t, true) }.take(20) }', '''    val fullArtists = remember(songs) { Store.artists(songs) }
+    val hitArtists = remember(fullArtists, t) { if (t.isEmpty()) emptyList() else fullArtists.entries.filter { it.key.contains(t, true) }.take(20) }''')
+    s=once(s, '    val hitPls = pls.keys.filter { t.isNotEmpty() && it.contains(t, true) }', '''    val hitPls = remember(pls, t) { pls.keys.filter { t.isNotEmpty() && it.contains(t, true) } }
+    val artistScope = remember(hitArtists, fullArtists) { hitArtists.flatMap { fullArtists[it.key].orEmpty() }.distinctBy { it.id } }''')
+    s=once(s, '                            val fullArtists = remember(songs) { Store.artists(songs) }\n','')
+    s=once(s, '                            val scope = remember(hitArtists, fullArtists) { hitArtists.flatMap { fullArtists[it.key].orEmpty() }.distinctBy { it.id } }\n','')
+    s=once(s,'Sel.toggleGroup(group, scope, "Search artists")','Sel.toggleGroup(group, artistScope, "Search artists")')
+    return s
+
+def perf_activity(s):
+    # Only image work is throttled, not the player's audio or the rest of the app.
+    s=once(s,'                .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.08).build() }','''                .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.12).build() }
+                .dispatcher(Dispatchers.IO.limitedParallelism(3))''')
+    return s
+
+PERF_FUNCS = {'Ui.kt': perf_ui, 'Library.kt': perf_library, 'NextActivity.kt': perf_activity}
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=pathlib.Path,default=ROOT);p.add_argument('--check',action='store_true');p.add_argument('--artifact',type=pathlib.Path);p.add_argument('--allow-changed-base',action='store_true',help='Advanced: only if you have manually reviewed the source changes; exact anchors are still required.')
     a=p.parse_args(); root=a.root.resolve(); outputs={}; allfiles=[]
@@ -356,7 +576,7 @@ def main():
         if not (root/rel).is_file(): raise ValueError(f'Missing new source file: {rel}')
         allfiles.append(rel)
     rel_data=json.loads((root/RELEASE).read_text(encoding='utf-8')); releases=rel_data['releases'];allfiles.append(RELEASE)
-    if releases[0]['version'] not in (VERSION,FIX_VERSION):
+    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION):
         if releases[0]['version']!='2.28.0': raise ValueError(f"Expected 2.28.0; found {releases[0]['version']}. Refusing to overwrite release history.")
         releases.insert(0,{'version':VERSION,'name':NAME,'date':'2026-12-15','notes':NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
@@ -372,7 +592,20 @@ def main():
     if releases[0]['version'] == VERSION:
         releases.insert(0,{'version':FIX_VERSION,'name':FIX_NAME,'date':'2026-12-15','notes':FIX_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] != FIX_VERSION:
+    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION):
+        raise ValueError('Unexpected release version; refusing to downgrade.')
+    for name, transform in PERF_FUNCS.items():
+        rel=BASE/name
+        if rel not in allfiles: allfiles.append(rel)
+        data=outputs[rel] if rel in outputs else (root/rel).read_bytes()
+        source=data.decode('utf-8')
+        if PERF_MARK.strip() in source: continue
+        result=transform(source)
+        outputs[rel]=once(result,'package com.auraos.music.next',PERF_MARK+'package com.auraos.music.next').encode('utf-8')
+    if releases[0]['version'] == FIX_VERSION:
+        releases.insert(0,{'version':PERF_VERSION,'name':PERF_NAME,'date':'2026-12-15','notes':PERF_NOTES})
+        outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
+    elif releases[0]['version'] != PERF_VERSION:
         raise ValueError('Unexpected release version; refusing to downgrade.')
     print(f'Validated {len(allfiles)} source/release paths; {len(outputs)} need integration.')
     if a.check: return
@@ -384,7 +617,7 @@ def main():
         with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
             for rel in allfiles: z.write(root/rel,rel.as_posix())
         print(f'Full drop-in replacement files: {dest}')
-    print(f'Strata Music {FIX_VERSION} — {FIX_NAME} ready for the Android build.')
+    print(f'Strata Music {PERF_VERSION} — {PERF_NAME} ready for the Android build.')
 if __name__=='__main__':
     try: main()
     except Exception as e: print(f'COHESIVE UPDATE STOPPED: {e}',file=sys.stderr);sys.exit(1)
