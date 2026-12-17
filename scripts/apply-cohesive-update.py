@@ -1313,6 +1313,77 @@ fun Group(title: String?, content: @Composable ColumnScope.() -> Unit) {
 
 
 
+DISCORD_VERSION = '2.30.1'
+DISCORD_NAME = 'The Settings Ecosystem Update'
+DISCORD_MARK = '// ECOSYSTEM-2.30.1: Discord settings card\n'
+DISCORD_NOTES = [
+    'Redesigned the Discord settings card in Appearance with matching rounded expressive badges, a recognizable Discord logo and a wrench icon.',
+    'Improved the title and status hierarchy, divider alignment, accent-colored toggle and customization row, with readable wrapping for long descriptions.',
+    'Rich Presence, live status, account settings and existing customization behavior are preserved.'
+]
+
+def discord_hub(s):
+    s=once(s, 'import androidx.compose.ui.graphics.drawscope.Stroke\n', 'import androidx.compose.ui.graphics.drawscope.Stroke\nimport androidx.compose.ui.graphics.drawscope.scale\nimport androidx.compose.ui.graphics.vector.PathParser\n')
+    s=once(s, 'private fun appearanceBlocks(): List<@Composable () -> Unit> = listOf(', '''/** Dedicated Discord glyphs: one stable expressive silhouette and two distinct icons. */
+@Composable
+private fun DiscordSettingsBadge(customize: Boolean) {
+    val badge = mix(accent, 0.46f, C.surface3)
+    val ink = C.text
+    val glyph = remember(customize) {
+        val data = if (customize) {
+            "M14.7 4.2 A5.8 5.8 0 0 0 7.4 11.5 L2.9 16.1 A2.6 2.6 0 0 0 6.6 19.8 L11.1 15.3 A5.8 5.8 0 0 0 18.5 8 L14.6 11.9 L11.7 9 Z"
+        } else {
+            "M20.3 4.5 C18.6 3.7 16.8 3.1 15 2.8 L14.3 4.3 C12.8 4 11.2 4 9.7 4.3 L9 2.8 C7.2 3.1 5.4 3.7 3.7 4.5 C0.7 9 0 13.4 0.5 17.7 C2.5 19.2 4.5 20.2 6.6 20.8 L8 18.5 C7.2 18.2 6.4 17.8 5.6 17.3 L6.2 16.8 C9.8 18.5 14.2 18.5 17.8 16.8 L18.4 17.3 C17.6 17.8 16.8 18.2 16 18.5 L17.4 20.8 C19.5 20.2 21.5 19.2 23.5 17.7 C24 13.4 23.3 9 20.3 4.5 Z"
+        }
+        PathParser().parsePathString(data).toPath()
+    }
+    Box(Modifier.size(38.dp).clip(SettingsWave).background(badge), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(21.dp)) {
+            scale(size.width / 24f, size.height / 24f, pivot = Offset.Zero) {
+                if (customize) drawPath(glyph, ink, style = Stroke(width = 1.8f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                else {
+                    drawPath(glyph, ink)
+                    drawOval(badge, topLeft = Offset(6.1f, 10.1f), size = Size(4.0f, 4.7f))
+                    drawOval(badge, topLeft = Offset(13.9f, 10.1f), size = Size(4.0f, 4.7f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscordSettingsRow(customize: Boolean, title: String, sub: String, onClick: () -> Unit, trailing: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 66.dp).clickable { Hap.tap(); onClick() }.padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+        DiscordSettingsBadge(customize)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            T(title, 15.5.sp, W750, lines = 3)
+            if (sub.isNotBlank()) T(sub, 13.sp, color = C.sub, lines = 8, lh = 18.sp)
+        }
+        trailing()
+    }
+}
+
+private fun appearanceBlocks(): List<@Composable () -> Unit> = listOf(''')
+    s=once(s, '''        val loggedIn by DiscordRpc.loggedIn.collectAsState()
+        val status by DiscordRpc.status.collectAsState()
+        Group("Discord") {
+            SSwitch(SG.Pulse, "Discord Rich Presence", status, rpc) { Prefs.setDiscordRpc(it) }
+            Div()
+            SRow(SG.Customize, "Customize Discord Status", "Activity name, format, live timeline and pause behavior", chevron = true, onClick = { Dialogs.sheet { DiscordCustomizeSheet() } })
+        }''', '''        val status by DiscordRpc.status.collectAsState()
+        Group("Discord") {
+            DiscordSettingsRow(false, "Discord Rich Presence", status, onClick = { Prefs.setDiscordRpc(!rpc) }) {
+                Switch(rpc) { Prefs.setDiscordRpc(it) }
+            }
+            Box(Modifier.padding(start = 65.dp, end = 14.dp).fillMaxWidth().height(1.dp).background(C.line))
+            DiscordSettingsRow(true, "Customize Discord Status", "Activity name, format, live timeline and pause behavior", onClick = { Dialogs.sheet { DiscordCustomizeSheet() } }) {
+                Icon(Ic.Chevron, Modifier.rotate(-90f), 18.dp, C.sub)
+            }
+        }''')
+    return s
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=pathlib.Path,default=ROOT);p.add_argument('--check',action='store_true');p.add_argument('--artifact',type=pathlib.Path);p.add_argument('--allow-changed-base',action='store_true',help='Advanced: only if you have manually reviewed the source changes; exact anchors are still required.')
     a=p.parse_args(); root=a.root.resolve(); outputs={}; allfiles=[]
@@ -1330,7 +1401,7 @@ def main():
         if not (root/rel).is_file(): raise ValueError(f'Missing new source file: {rel}')
         allfiles.append(rel)
     rel_data=json.loads((root/RELEASE).read_text(encoding='utf-8')); releases=rel_data['releases'];allfiles.append(RELEASE)
-    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION,MARKER_VERSION,SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION):
+    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION,MARKER_VERSION,SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION):
         if releases[0]['version']!='2.28.0': raise ValueError(f"Expected 2.28.0; found {releases[0]['version']}. Refusing to overwrite release history.")
         releases.insert(0,{'version':VERSION,'name':NAME,'date':'2026-12-15','notes':NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
@@ -1346,7 +1417,7 @@ def main():
     if releases[0]['version'] == VERSION:
         releases.insert(0,{'version':FIX_VERSION,'name':FIX_NAME,'date':'2026-12-15','notes':FIX_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION):
+    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in PERF_FUNCS.items():
         rel=BASE/name
@@ -1359,7 +1430,7 @@ def main():
     if releases[0]['version'] == FIX_VERSION:
         releases.insert(0,{'version':PERF_VERSION,'name':PERF_NAME,'date':'2026-12-15','notes':PERF_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION):
+    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in LYRIC_FUNCS.items():
         rel=BASE/name
@@ -1374,7 +1445,7 @@ def main():
     if releases[0]['version'] == PERF_VERSION:
         releases.insert(0,{'version':LYRIC_VERSION,'name':LYRIC_NAME,'date':'2026-12-15','notes':LYRIC_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION):
+    elif releases[0]['version'] not in (LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'LyricsCarousel.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -1388,7 +1459,7 @@ def main():
     if releases[0]['version'] == LYRIC_VERSION:
         releases.insert(0,{'version':MARKER_VERSION,'name':MARKER_NAME,'date':'2026-12-15','notes':MARKER_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION):
+    elif releases[0]['version'] not in (MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in SMOOTH_FUNCS.items():
         rel=BASE/name
@@ -1403,7 +1474,7 @@ def main():
     if releases[0]['version'] == MARKER_VERSION:
         releases.insert(0,{'version':SMOOTH_VERSION,'name':SMOOTH_NAME,'date':'2026-12-16','notes':SMOOTH_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION):
+    elif releases[0]['version'] not in (SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'PlayerUi.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -1417,7 +1488,7 @@ def main():
     if releases[0]['version'] == SMOOTH_VERSION:
         releases.insert(0,{'version':SWIPE_VERSION,'name':SWIPE_NAME,'date':'2026-12-16','notes':SWIPE_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION):
+    elif releases[0]['version'] not in (SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (('Ui.kt','06714494d9628d6c281c7385e96ba5078511692e', fullscreen_ui), ('PlayerUi.kt','c082efef5a2f929e951446358fba6970931a9dc6', fullscreen_player)):
         rel=BASE/name
@@ -1432,7 +1503,7 @@ def main():
     if releases[0]['version'] == SWIPE_VERSION:
         releases.insert(0,{'version':FULLCOVER_VERSION,'name':FULLCOVER_NAME,'date':'2026-12-16','notes':FULLCOVER_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION):
+    elif releases[0]['version'] not in (FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'PlayerUi.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -1446,7 +1517,7 @@ def main():
     if releases[0]['version'] == FULLCOVER_VERSION:
         releases.insert(0,{'version':SHAPE_VERSION,'name':SHAPE_NAME,'date':'2026-12-16','notes':SHAPE_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION):
+    elif releases[0]['version'] not in (SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (('PlayerUi.kt','b7f823f1b3bc775c351806e9d6e4d7f4839ecb9f', themed_player), ('NextActivity.kt','b9fe0627d141084788a9fefac4a3b8917eb10330', themed_navigation)):
         rel=BASE/name
@@ -1461,7 +1532,7 @@ def main():
     if releases[0]['version'] == SHAPE_VERSION:
         releases.insert(0,{'version':THEME_VERSION,'name':THEME_NAME,'date':'2026-12-16','notes':THEME_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (THEME_VERSION, ECOSYSTEM_VERSION):
+    elif releases[0]['version'] not in (THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     # The settings hub is an original repository source file. Verify its Git blob before patching.
     for name, expected, transform in (
@@ -1480,7 +1551,20 @@ def main():
     if releases[0]['version'] == THEME_VERSION:
         releases.insert(0,{'version':ECOSYSTEM_VERSION,'name':ECOSYSTEM_NAME,'date':'2026-12-16','notes':ECOSYSTEM_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] != ECOSYSTEM_VERSION:
+    elif releases[0]['version'] not in (ECOSYSTEM_VERSION, DISCORD_VERSION):
+        raise ValueError('Unexpected release version; refusing to downgrade.')
+    rel=BASE/'SettingsHub.kt'
+    data=outputs[rel] if rel in outputs else (root/rel).read_bytes()
+    source=data.decode('utf-8')
+    if DISCORD_MARK.strip() not in source:
+        if blob(data) != '583edf776248eade98140a8b5192c389cf355a72' and not a.allow_changed_base:
+            raise ValueError(f'{rel} changed since the verified 2.30.0 build; refusing to overwrite newer code.')
+        result=discord_hub(source)
+        outputs[rel]=once(result,'package com.auraos.music.next',DISCORD_MARK+'package com.auraos.music.next').encode('utf-8')
+    if releases[0]['version'] == ECOSYSTEM_VERSION:
+        releases.insert(0,{'version':DISCORD_VERSION,'name':DISCORD_NAME,'date':'2026-12-16','notes':DISCORD_NOTES})
+        outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
+    elif releases[0]['version'] != DISCORD_VERSION:
         raise ValueError('Unexpected release version; refusing to downgrade.')
     print(f'Validated {len(allfiles)} source/release paths; {len(outputs)} need integration.')
     if a.check: return
@@ -1492,7 +1576,7 @@ def main():
         with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
             for rel in allfiles: z.write(root/rel,rel.as_posix())
         print(f'Full drop-in replacement files: {dest}')
-    print(f'Strata Music {ECOSYSTEM_VERSION} — {ECOSYSTEM_NAME} ready for the Android build.')
+    print(f'Strata Music {DISCORD_VERSION} — {DISCORD_NAME} ready for the Android build.')
 if __name__=='__main__':
     try: main()
     except Exception as e: print(f'COHESIVE UPDATE STOPPED: {e}',file=sys.stderr);sys.exit(1)
