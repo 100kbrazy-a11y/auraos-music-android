@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply Strata Music updates through 2.30.3 to the verified native-next snapshot.
+"""Apply Strata Music updates through 2.30.4 to the verified native-next snapshot.
 
 No dependencies. Validates all inputs before writing; leaves unrelated files and old releases alone.
 Run from any directory; root defaults to the repository containing this script.
@@ -1666,6 +1666,285 @@ internal fun MiniBar(s: Song, st: NativePlayer.St, onOpen: () -> Unit) {''')
     return s
 
 
+OVERLAY_VERSION = '2.30.4'
+OVERLAY_NAME = 'The Settings Ecosystem Update'
+OVERLAY_MARK = '// STRATA-2.30.4: layered navigation and lazy page rendering\n'
+OVERLAY_NOTES = [
+    'Library and settings pages now swipe away with increasing left-corner curvature, a clockwise tilt and a slight scale-down. The media bar and tabs stay visible while browsing.',
+    'Artist and album pages opened from Now Playing stack above the player; going back reveals the same player instead of closing it.',
+    'Seasonal particles retain their positions when covered and resume from the same clock when the library is revealed.',
+    'The mini-player play/pause shape rotates during playback, while its glyph stays upright. Motion and battery-saving preferences are respected.',
+    'Main library tabs prepare grouping, sorting and selection indexes on a worker, cache recent results, and compose only visible lazy rows. Lyric parsing runs off the UI thread and the synced carousel renders a bounded window around the current scroll position.'
+]
+
+def overlay_ui(s):
+    s=once(s,'val Page?.hidesDock: Boolean get() = this is Page.Settings || this is Page.Scanner || this is Page.SettingsSection','val Page?.hidesDock: Boolean get() = this is Page.Scanner')
+    s=once(s,'    val tab = mutableStateOf(0)\n','''    val tab = mutableStateOf(0)
+    private val playerVisits = mutableStateListOf<Long>()
+    fun abovePlayer(p: Page): Boolean = p.visitId in playerVisits
+    val playerOverlay: Boolean get() = stack.lastOrNull()?.let { abovePlayer(it) } == true
+''')
+    s=once(s,'        stack.add(visit)\n','''        // A route opened while Now Playing is open belongs to its foreground stack.
+        // Keep the underlying player mounted, including its current pager position.
+        val above = NpState.open.value || playerOverlay
+        playerVisits.retainAll(stack.map { it.visitId }.toSet())
+        if (above && visit.visitId !in playerVisits) playerVisits.add(visit.visitId)
+        stack.add(visit)
+''')
+    s=once(s,'    val page = LocalPageKey.current\n    if (page != null) {','    val page = LocalPageKey.current\n    if (page != null && !LocalInlinePageHead.current) {')
+    s=once(s,'val LocalPageKey = staticCompositionLocalOf<Pair<Int, Long>?> { null }','''val LocalPageKey = staticCompositionLocalOf<Pair<Int, Long>?> { null }
+val LocalInlinePageHead = staticCompositionLocalOf { false }''')
+    # The glass host uses global rectangles; transformed inline headers must travel with their page, not leave a glass pane behind.
+    s=once(s,'        Box(Modifier.matchParentSize().layout { m, c ->','''        if (LocalInlinePageHead.current) {
+            Box(Modifier.matchParentSize().clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)).background(C.surface.copy(alpha = barA * 0.96f)))
+        } else Box(Modifier.matchParentSize().layout { m, c ->''')
+    return s
+
+
+def overlay_activity(s):
+    s=once(s,'import androidx.compose.runtime.*\n','''import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+''')
+    s=once(s,'    val scope = rememberCoroutineScope()\n    LaunchedEffect(Unit) { Pager.animateTo','    val tabStates = rememberSaveableStateHolder()\n    val scope = rememberCoroutineScope()\n    LaunchedEffect(Unit) { Pager.animateTo')
+    s=once(s,'        val leavesOn = Cfg.leaves.use() && motion && !saving && !playerCoversLibrary\n        LeafClockDriver(leavesOn)\n        if (leavesOn && Nav.stack.isEmpty()) FallingLeaves()','''        val leavesOn = Cfg.leaves.use()
+        // Do not remove the particle layer while another page is over it. The shared clock
+        // stops, and its last frame is still present when the page starts sliding away.
+        LeafClockDriver(leavesOn && motion && !saving && !playerCoversLibrary && Nav.stack.isEmpty() && Nav.leaving.value == null)
+        if (leavesOn) FallingLeaves()''')
+    s=once(s,'        Aurora(motion && !saving && !playerCoversLibrary)','        Aurora(motion && !saving && !playerCoversLibrary && Nav.stack.isEmpty())')
+    s=once(s,'        HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = Nav.stack.isEmpty()) { page ->','        HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = Nav.stack.isEmpty(), beyondViewportPageCount = 0, key = { order.getOrElse(it) { 2 } }) { page ->')
+    s=once(s,'                when (order.getOrElse(page) { 2 }) { 0 -> AlbumsScreen(); 1 -> ArtistsScreen(); 2 -> SongsScreen(); else -> PlaylistsScreen() }','''                val tabId = order.getOrElse(page) { 2 }
+                tabStates.SaveableStateProvider(tabId) {
+                    when (tabId) { 0 -> AlbumsScreen(); 1 -> ArtistsScreen(); 2 -> SongsScreen(); else -> PlaylistsScreen() }
+                }''')
+    # Extract the existing gesture/stack renderer so the exact same page can be drawn above the player.
+    start=s.index('        val gone = Nav.leaving.value\n',s.index('fun BgApp()'))
+    end=s.index('\n        }\n        }\n    }\n}\n\n/** Only Android',start)
+    chunk=s[start:end]
+    chunk=once(chunk,'        (Nav.stack.mapIndexed { i, p -> Triple(i, p, false) } + listOfNotNull(gone?.takeIf { it.first >= Nav.stack.size }?.let { Triple(it.first, it.second, true) })).forEach { (i, p, out) ->','''        (Nav.stack.mapIndexed { i, p -> Triple(i, p, false) } + listOfNotNull(gone?.takeIf { it.first >= Nav.stack.size }?.let { Triple(it.first, it.second, true) }))
+            .filter { (_, p, _) -> Nav.abovePlayer(p) == abovePlayer }.forEach { (i, p, out) ->''')
+    chunk=once(chunk,'val active = dismissible && !out && Nav.isCurrent(owner) && Dialogs.cur.value == null && !NpState.open.value','val active = dismissible && !out && Nav.isCurrent(owner) && Dialogs.cur.value == null && (abovePlayer || !NpState.open.value)')
+    chunk=once(chunk,'                val density = LocalDensity.current\n','''                val density = LocalDensity.current
+                val motion by Prefs.motion.collectAsState(); val saving by Prefs.saving.collectAsState()
+                var swipeWidth by remember { mutableFloatStateOf(1f) }
+                val committed = remember { mutableStateOf(false) }
+''')
+    chunk=once(chunk,'val target = if (commit) width else 0f','val target = if (commit) width * 1.25f else 0f')
+    chunk=once(chunk,'{ value, _ -> moveTo(value.coerceIn(0f, width)) }','{ value, _ -> moveTo(value.coerceIn(0f, target.coerceAtLeast(width))) }')
+    chunk=once(chunk,'Hap.soft(); Nav.backIfCurrent(owner)','committed.value = true; Hap.soft(); Nav.backIfCurrent(owner)')
+    chunk=once(chunk,'settling?.cancel(); width = size.width.toFloat().coerceAtLeast(1f)','settling?.cancel(); width = size.width.toFloat().coerceAtLeast(1f); swipeWidth = width')
+    chunk=once(chunk,'enter = slideInHorizontally(Motion.enter(320)) { it / 3 } + fadeIn(Motion.enter(200)), exit = slideOutHorizontally(Motion.exit(200)) { it / 3 } + fadeOut(Motion.exit(160))','enter = slideInHorizontally(Motion.enter(320)) { it } + fadeIn(Motion.enter(200)), exit = slideOutHorizontally(Motion.exit(200)) { if (committed.value) 0 else it } + fadeOut(Motion.exit(160))')
+    chunk=once(chunk,'                    Box(Modifier.fillMaxSize().graphicsLayer { translationX = dragX }.background(C.bg)) { if (leavesOn && i == Nav.stack.lastIndex) FallingLeaves(); CompositionLocalProvider(LocalPageIndex provides i, LocalPageKey provides owner) {','''                    Box(Modifier.fillMaxSize().graphicsLayer {
+                        val fraction = (dragX / swipeWidth.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        val f = if (motion && !saving) fraction * fraction * (3f - 2f * fraction) else 0f
+                        translationX = dragX
+                        transformOrigin = TransformOrigin(1f, 0.5f)
+                        rotationZ = 11f * f
+                        scaleX = 1f - 0.11f * f; scaleY = 1f - 0.11f * f
+                        val radius = (116f * f).dp
+                        shape = RoundedCornerShape(topStart = radius, bottomStart = radius, topEnd = 0.dp, bottomEnd = 0.dp)
+                        clip = true
+                    }.background(C.bg)) { CompositionLocalProvider(LocalPageIndex provides i, LocalPageKey provides owner, LocalInlinePageHead provides true) {''')
+    # Keep state for stacked pages but dispose expensive covered page compositions; saveable list states return on back.
+    # For continuity keep the immediate predecessor mounted during a gesture.
+    s=s[:start]+'''        // Root header is behind the sliding overlay, so it is revealed naturally on dismissal.
+        if (Nav.stack.any { !Nav.abovePlayer(it) } || Nav.leaving.value?.second?.let { !Nav.abovePlayer(it) } == true) {
+            val tid = order.getOrElse(Nav.tab.value) { 2 }
+            CompositionLocalProvider(LocalInlinePageHead provides true) {
+                HeadBar(TabsCfg.NAMES[tid], TabScroll.v[tid], false) { Tools(sortTab = tid) }
+            }
+        }
+        StackWindows(false)
+'''+s[end:]
+    insert=s.index('/** Only Android')
+    s=s[:insert]+'''/** Shared full-size page stack: library below the dock, player-origin windows above Now Playing. */
+@Composable
+private fun StackWindows(abovePlayer: Boolean) {
+'''+chunk+'''\n}\n\n'''+s[insert:]
+    s=once(s,'        Hap.soft(); if (full) full = false else Nav.back()','        Hap.soft(); if (Nav.playerOverlay) Nav.back() else if (full) full = false else Nav.back()')
+    a=s.index('        if (Nav.stack.isEmpty()) {',s.index('fun FgApp()'))
+    b=s.index('\n        }\n        AnimatedVisibility(Sel.ids',a)
+    s=s[:a]+'''        if (Nav.stack.none { !Nav.abovePlayer(it) } && Nav.leaving.value?.second?.let { !Nav.abovePlayer(it) } != true) {
+            val tid = TabsCfg.order.collectAsState().value.getOrElse(Nav.tab.value) { 2 }
+            Head(TabsCfg.NAMES[tid], TabScroll.v[tid]) { Tools(sortTab = tid) }
+        }'''+s[b:]
+    s=once(s,'        if (cur != null && Morph.carrying) FloatingMini(cur)','''        if (cur != null && Morph.carrying) FloatingMini(cur)
+        // Artist/album windows from the fullscreen player do not alter Morph or NpState.
+        // Their own inline headers move and clip with their content.
+        if (Nav.playerOverlay || Nav.leaving.value?.second?.let { Nav.abovePlayer(it) } == true) StackWindows(true)''')
+    return s
+
+
+def overlay_library(s):
+    marker='@Composable\nfun AlbumsScreen() {'
+    helper='''// Cache recent immutable tab models, not composed rows or decoded bitmaps. The cache is
+// owned by the main thread; all expensive grouping/sorting takes place on Default.
+private object LibraryTabModels {
+    val recent = LinkedHashMap<List<Any?>, Any>()
+    fun put(key: List<Any?>, value: Any) {
+        recent.remove(key); recent[key] = value
+        while (recent.size > 12) recent.remove(recent.keys.first())
+    }
+}
+
+@Composable
+private fun <T : Any> libraryModelState(keys: List<Any?>, initial: T, compute: () -> T): Pair<T, Boolean> {
+    @Suppress("UNCHECKED_CAST")
+    val cached = remember(keys) { LibraryTabModels.recent[keys] as? T }
+    // Keep the previous model visible during refreshes (play-count changes, edits, etc.).
+    // A previously visited tab can show its cache immediately after re-entering.
+    val result by produceState<Pair<T, Boolean>>(Pair(cached ?: initial, cached != null), keys) {
+        if (cached != null) value = Pair(cached, true)
+        else {
+            val snapshot = androidx.compose.runtime.snapshots.Snapshot.takeSnapshot()
+            val model = try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    snapshot.enter { compute() }
+                }
+            } finally { snapshot.dispose() }
+            LibraryTabModels.put(keys, model); value = Pair(model, true)
+        }
+    }
+    return result
+}
+
+@Composable
+internal fun <T : Any> libraryModel(keys: List<Any?>, initial: T, compute: () -> T): T = libraryModelState(keys, initial, compute).first
+
+@Composable
+private fun TabLoading() {
+    Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+        T("Loading…", 14.sp, W600, C.sub)
+    }
+}
+
+@Composable
+private fun filterModelKey(): List<Any?> = listOf(Filt.genre.toList(), Filt.artist.toList(), Filt.decade.toList(), Filt.length.toList(), Filt.favs.value, Filt.recent.value)
+
+'''
+    s=once(s,marker,helper+marker)
+    a=s.index('    val albums = remember(songs, sortK',s.index('fun AlbumsScreen()'))
+    b=s.index('    Box(Modifier.fillMaxSize())',a)
+    s=s[:a]+'''    val filterKey = filterModelKey()
+    val (model, loaded) = libraryModelState(listOf("albums", songs, sortK, sortD, favs, filterKey), Pair(emptyList<Album>(), emptyList<Song>())) {
+        val albums = Sorting.albums(Store.albums(songs.filter { Filt.pass(it, favs.keys) }))
+        val keys = albums.map { it.key }.toHashSet()
+        albums to songs.filter { it.albumKey in keys }
+    }
+    val (albums, selectionScope) = model
+'''+s[b:]
+    a=s.index('    val artists = remember(songs',s.index('fun ArtistsScreen()'))
+    b=s.index('    Box(Modifier.fillMaxSize())',a)
+    s=s[:a]+'''    val filterKey = filterModelKey()
+    val (model, loaded) = libraryModelState(listOf("artists", songs, favA, favs, sortK, sortD, filterKey), Triple(emptyList<Map.Entry<String, List<Song>>>(), emptyMap<String, List<Song>>(), emptyList<Song>())) {
+        val all = Store.artists(songs)
+        val artists = Sorting.artists(Store.artists(songs.filter { Filt.pass(it, favs.keys) }).entries.toList(), favA)
+        Triple(artists, all, artists.flatMap { all[it.key].orEmpty() }.distinctBy { it.id })
+    }
+    val (artists, allArtists, selectionScope) = model
+'''+s[b:]
+    a=s.index('    val list = remember(songs, sortK',s.index('fun SongsScreen()'))
+    b=s.index('    Box(Modifier.fillMaxSize())',a)
+    s=s[:a]+'''    val filterKey = filterModelKey()
+    val (list, loaded) = libraryModelState(listOf("songs", songs, sortK, sortD, favs, filterKey), emptyList<Song>()) {
+        Sorting.songs(songs.filter { Filt.pass(it, favs.keys) })
+    }
+    val total = remember(list) { list.sumOf { it.durMs } }
+'''+s[b:]
+    s=once(s,'            if (songs.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { AddMusicEmpty() }','            if (songs.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { AddMusicEmpty() }\n            else if (!loaded) item(span = { GridItemSpan(maxLineSpan) }) { TabLoading() }')
+    # There are two identical empty-list lines; scope each replacement to its function.
+    for name in ('ArtistsScreen', 'SongsScreen'):
+        x=s.index('fun '+name+'()'); y=s.index('\n@Composable',x)
+        ch=s[x:y]
+        ch=once(ch,'            if (songs.isEmpty()) item { AddMusicEmpty() }','            if (songs.isEmpty()) item { AddMusicEmpty() }\n            else if (!loaded) item { TabLoading() }')
+        s=s[:x]+ch+s[y:]
+    s=once(s,'fmtLong(list.sumOf { it.durMs })} · ${Sorting.label(2)}','fmtLong(total)} · ${Sorting.label(2)}')
+    a=s.index('fun PlaylistsScreen()'); b=s.index('\n@Composable',a)
+    chunk=s[a:b]
+    chunk=once(chunk,'val by = remember(songs) { songs.associateBy { it.id } }','val by = libraryModel(listOf("playlist-index", songs), emptyMap<String, Song>()) { songs.associateBy { it.id } }')
+    chunk=once(chunk,'val plNames = remember(pls, sortK, sortD) { Sorting.playlists(pls.keys.toList()) { n -> pls[n]?.size ?: 0 } }','val (plNames, namesLoaded) = libraryModelState(listOf("playlist-names", pls, sortK, sortD), emptyList<String>()) { Sorting.playlists(pls.keys.toList()) { n -> pls[n]?.size ?: 0 } }')
+    chunk=once(chunk,'            items(plNames, key = { it }) { name ->','            if (!namesLoaded && pls.isNotEmpty()) item { TabLoading() }\n            items(plNames, key = { it }) { name ->')
+    s=s[:a]+chunk+s[b:]
+    return s
+
+
+def overlay_player(s):
+    s=once(s,'    val shape = SongThemeShape(song)\n    val src = remember','''    val shape = SongThemeShape(song)
+    val motion by Prefs.motion.collectAsState(); val saving by Prefs.saving.collectAsState()
+    // The outline turns, not the pause/play glyph. The spin runs only when this dock is visible.
+    var angle by remember { mutableFloatStateOf(0f) }
+    val spinning = playing && motion && !saving && !NpState.open.value
+    LaunchedEffect(spinning) {
+        if (spinning) {
+            var last = 0L
+            while (true) withFrameNanos { frame ->
+                if (last != 0L) angle = (angle + (frame - last).coerceIn(0L, 50_000_000L) / 1_000_000_000f * 24f) % 360f
+                last = frame
+            }
+        }
+    }
+    val src = remember''')
+    old='''        Box(
+            Modifier.matchParentSize().clip(shape)
+                .background(mix(a, 0.86f, C.surface3))
+                .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
+                .clickable(src, null) { Hap.press(); onClick() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(if (playing) Ic.Pause else Ic.Play, size = 20.dp, tint = C.onAccent)
+        }'''
+    new='''        Box(Modifier.matchParentSize().graphicsLayer { rotationZ = angle }.clip(shape)
+            .background(mix(a, 0.86f, C.surface3)).border(1.dp, Color.White.copy(alpha = 0.08f), shape))
+        Box(Modifier.matchParentSize().clickable(src, null) { Hap.press(); onClick() }, contentAlignment = Alignment.Center) {
+            Icon(if (playing) Ic.Pause else Ic.Play, size = 20.dp, tint = C.onAccent)
+        }'''
+    s=once(s,old,new)
+    s=once(s,'{ onClose(); Nav.open(Page.ArtistP(name)) }','{ Nav.open(Page.ArtistP(name)) }')
+    s=once(s,'{ onClose(); Nav.open(Page.AlbumP(al.key)) }','{ Nav.open(Page.AlbumP(al.key)) }')
+    s=once(s,'{ onClose(); Nav.open(Page.ArtistP(primaryArtist(s.artist).ifBlank { s.albumArtist })) }','{ Nav.open(Page.ArtistP(primaryArtist(s.artist).ifBlank { s.albumArtist })) }')
+    # Pause offscreen animation as soon as a swipe begins, not after both pages are built.
+    s=once(s,'pager.currentPage == page || (pager.isScrollInProgress && pager.targetPage == page)','pager.settledPage == page && !pager.isScrollInProgress && !Nav.playerOverlay')
+    s=once(s,'    var ly by remember(s.id, v) { mutableStateOf(Online.cachedLyrics(s.id)) }\n    var loading by remember(s.id, v) { mutableStateOf(ly == null) }','    var ly by remember(s.id, v) { mutableStateOf<Online.Lyrics?>(null) }\n    var loading by remember(s.id, v) { mutableStateOf(true) }')
+    s=once(s,'    LaunchedEffect(s.id, v) { if (ly == null) { ly = withContext(Dispatchers.IO) { try { Online.fetchLyrics(s) } catch (_: Exception) { failed = true; null } }; loading = false } }','''    LaunchedEffect(s.id, v) {
+        try { ly = withContext(Dispatchers.IO) { Online.cachedLyrics(s.id) ?: Online.fetchLyrics(s) } }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { failed = true }
+        loading = false
+    }''')
+    # Artist data is expensive on first composition. Build only when this page is composed.
+    a=s.index('private fun NpArtistPage('); b=s.index('\n/**',a)
+    ch=s[a:b]
+    ch=once(ch,'val mine = remember(songs, name) { Store.artists(songs)[name] ?: emptyList() }','val mine = libraryModel(listOf("np-artist", songs, name), emptyList<Song>()) { Store.artists(songs)[name].orEmpty() }')
+    ch=once(ch,'val albums = remember(mine) { Store.albums(mine).sortedByDescending { it.year.ifBlank { "0" } } }','val albums = libraryModel(listOf("np-albums", mine), emptyList<Album>()) { Store.albums(mine).sortedByDescending { it.year.ifBlank { "0" } } }')
+    s=s[:a]+ch+s[b:]
+    return s
+
+
+def overlay_lyrics(s):
+    s=once(s,'    androidx.compose.ui.layout.Layout(content = {\n        rows.forEach { row ->','''    // A bounded window around the scroll coordinate. The old Layout composed and measured
+    // the entire song on every first entry, even though only a handful of lines were visible.
+    val bucket by remember(rows) { derivedStateOf { ((if (browsing) manual else scroll.value).coerceIn(0f, lastRow).toInt() / 8) * 8 } }
+    val firstRow = (bucket - 14).coerceAtLeast(0)
+    val endRow = (bucket + 22).coerceAtMost(rows.size)
+    androidx.compose.ui.layout.Layout(content = {
+        for (rowIndex in firstRow until endRow) key(rowIndex) {
+            val row = rows[rowIndex]''')
+    s=once(s,'val sv = (if (browsing) manual else scroll.value).coerceIn(0f, (ps.size - 1).toFloat())','val sv = ((if (browsing) manual else scroll.value) - firstRow).coerceIn(0f, (ps.size - 1).toFloat())')
+    s=once(s,'            val mv = markerRow.value.coerceIn(0f, (ps.size - 1).toFloat())','''            val localMarker = markerRow.value - firstRow
+            if (localMarker < 0f || localMarker > ps.size - 1f) return@layout
+            val mv = localMarker.coerceIn(0f, (ps.size - 1).toFloat())''')
+    # Don't keep hidden row scroll/morph animation running while transitioning away.
+    s=once(s,'LaunchedEffect(focus, lines) { wheel.animateTo(focus.target, spring(0.62f, 103f)) }','LaunchedEffect(focus, lines, pageActive) { if (pageActive) wheel.animateTo(focus.target, spring(0.62f, 103f)) }')
+    s=once(s,'LaunchedEffect(focusRow, browsing, lines) {\n        if (!browsing) {','LaunchedEffect(focusRow, browsing, lines, pageActive) {\n        if (pageActive && !browsing) {')
+    return s
+
+
+def overlay_actions(s):
+    s=once(s,'Act(Ic.Disc, "Go to Album") { NpState.open.value = false; Nav.open(Page.AlbumP(one.albumKey)) }','Act(Ic.Disc, "Go to Album") { Nav.open(Page.AlbumP(one.albumKey)) }')
+    s=once(s,'Act(Ic.Person, "Go to Artist") { NpState.open.value = false; Nav.open(Page.ArtistP(primaryArtist(one.artist).ifBlank { one.albumArtist })) }','Act(Ic.Person, "Go to Artist") { Nav.open(Page.ArtistP(primaryArtist(one.artist).ifBlank { one.albumArtist })) }')
+    return s
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=pathlib.Path,default=ROOT);p.add_argument('--check',action='store_true');p.add_argument('--artifact',type=pathlib.Path);p.add_argument('--allow-changed-base',action='store_true',help='Advanced: only if you have manually reviewed the source changes; exact anchors are still required.')
     a=p.parse_args(); root=a.root.resolve(); outputs={}; allfiles=[]
@@ -1683,7 +1962,7 @@ def main():
         if not (root/rel).is_file(): raise ValueError(f'Missing new source file: {rel}')
         allfiles.append(rel)
     rel_data=json.loads((root/RELEASE).read_text(encoding='utf-8')); releases=rel_data['releases'];allfiles.append(RELEASE)
-    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION,MARKER_VERSION,SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
+    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION,MARKER_VERSION,SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
         if releases[0]['version']!='2.28.0': raise ValueError(f"Expected 2.28.0; found {releases[0]['version']}. Refusing to overwrite release history.")
         releases.insert(0,{'version':VERSION,'name':NAME,'date':'2026-12-15','notes':NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
@@ -1699,7 +1978,7 @@ def main():
     if releases[0]['version'] == VERSION:
         releases.insert(0,{'version':FIX_VERSION,'name':FIX_NAME,'date':'2026-12-15','notes':FIX_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
+    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in PERF_FUNCS.items():
         rel=BASE/name
@@ -1712,7 +1991,7 @@ def main():
     if releases[0]['version'] == FIX_VERSION:
         releases.insert(0,{'version':PERF_VERSION,'name':PERF_NAME,'date':'2026-12-15','notes':PERF_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
+    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in LYRIC_FUNCS.items():
         rel=BASE/name
@@ -1727,7 +2006,7 @@ def main():
     if releases[0]['version'] == PERF_VERSION:
         releases.insert(0,{'version':LYRIC_VERSION,'name':LYRIC_NAME,'date':'2026-12-15','notes':LYRIC_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
+    elif releases[0]['version'] not in (LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'LyricsCarousel.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -1741,7 +2020,7 @@ def main():
     if releases[0]['version'] == LYRIC_VERSION:
         releases.insert(0,{'version':MARKER_VERSION,'name':MARKER_NAME,'date':'2026-12-15','notes':MARKER_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
+    elif releases[0]['version'] not in (MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in SMOOTH_FUNCS.items():
         rel=BASE/name
@@ -1756,7 +2035,7 @@ def main():
     if releases[0]['version'] == MARKER_VERSION:
         releases.insert(0,{'version':SMOOTH_VERSION,'name':SMOOTH_NAME,'date':'2026-12-16','notes':SMOOTH_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
+    elif releases[0]['version'] not in (SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'PlayerUi.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -1770,7 +2049,7 @@ def main():
     if releases[0]['version'] == SMOOTH_VERSION:
         releases.insert(0,{'version':SWIPE_VERSION,'name':SWIPE_NAME,'date':'2026-12-16','notes':SWIPE_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
+    elif releases[0]['version'] not in (SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (('Ui.kt','06714494d9628d6c281c7385e96ba5078511692e', fullscreen_ui), ('PlayerUi.kt','c082efef5a2f929e951446358fba6970931a9dc6', fullscreen_player)):
         rel=BASE/name
@@ -1785,7 +2064,7 @@ def main():
     if releases[0]['version'] == SWIPE_VERSION:
         releases.insert(0,{'version':FULLCOVER_VERSION,'name':FULLCOVER_NAME,'date':'2026-12-16','notes':FULLCOVER_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
+    elif releases[0]['version'] not in (FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'PlayerUi.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -1799,7 +2078,7 @@ def main():
     if releases[0]['version'] == FULLCOVER_VERSION:
         releases.insert(0,{'version':SHAPE_VERSION,'name':SHAPE_NAME,'date':'2026-12-16','notes':SHAPE_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
+    elif releases[0]['version'] not in (SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (('PlayerUi.kt','b7f823f1b3bc775c351806e9d6e4d7f4839ecb9f', themed_player), ('NextActivity.kt','b9fe0627d141084788a9fefac4a3b8917eb10330', themed_navigation)):
         rel=BASE/name
@@ -1814,7 +2093,7 @@ def main():
     if releases[0]['version'] == SHAPE_VERSION:
         releases.insert(0,{'version':THEME_VERSION,'name':THEME_NAME,'date':'2026-12-16','notes':THEME_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
+    elif releases[0]['version'] not in (THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     # The settings hub is an original repository source file. Verify its Git blob before patching.
     for name, expected, transform in (
@@ -1833,7 +2112,7 @@ def main():
     if releases[0]['version'] == THEME_VERSION:
         releases.insert(0,{'version':ECOSYSTEM_VERSION,'name':ECOSYSTEM_NAME,'date':'2026-12-16','notes':ECOSYSTEM_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
+    elif releases[0]['version'] not in (ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'SettingsHub.kt'
     data=outputs[rel] if rel in outputs else (root/rel).read_bytes()
@@ -1846,7 +2125,7 @@ def main():
     if releases[0]['version'] == ECOSYSTEM_VERSION:
         releases.insert(0,{'version':DISCORD_VERSION,'name':DISCORD_NAME,'date':'2026-12-16','notes':DISCORD_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
+    elif releases[0]['version'] not in (DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (
         ('Ui.kt', 'd19b2456b0b97b8bd1d34dd0c37f78b5f320c5b8', navigation_ui),
@@ -1865,7 +2144,7 @@ def main():
     if releases[0]['version'] == DISCORD_VERSION:
         releases.insert(0,{'version':NAV_VERSION,'name':NAV_NAME,'date':'2026-12-16','notes':NAV_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (NAV_VERSION, PLAYBACK_VERSION):
+    elif releases[0]['version'] not in (NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (
         ('NextActivity.kt', '27a0083fcf42126ab0858d6f98a861bf93485146', responsive_activity),
@@ -1885,7 +2164,29 @@ def main():
     if releases[0]['version'] == NAV_VERSION:
         releases.insert(0,{'version':PLAYBACK_VERSION,'name':PLAYBACK_NAME,'date':'2026-12-16','notes':PLAYBACK_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] != PLAYBACK_VERSION:
+    elif releases[0]['version'] not in (PLAYBACK_VERSION, OVERLAY_VERSION):
+        raise ValueError('Unexpected release version; refusing to downgrade.')
+    for name, expected, transform in (
+        ('Ui.kt', 'b4a0b418da0ca321cb43c062ae46a7644d5e5e99', overlay_ui),
+        ('NextActivity.kt', '7c190641ae299eb5888ed88bf562361ed8844c26', overlay_activity),
+        ('Library.kt', 'e05e2d68612502b40142481424d90561d8eb6c76', overlay_library),
+        ('PlayerUi.kt', 'a7a392d69f42111d53fecc2d3aeca225df833f6f', overlay_player),
+        ('LyricsCarousel.kt', '493e44446c158239a888eb69f751aa026b5bfd22', overlay_lyrics),
+        ('CohesiveActions.kt', 'ef50ffa19d8f19e5081834965055c31ef50ea37d', overlay_actions),
+    ):
+        rel=BASE/name
+        if rel not in allfiles: allfiles.append(rel)
+        data=outputs[rel] if rel in outputs else (root/rel).read_bytes()
+        source=data.decode('utf-8')
+        if OVERLAY_MARK.strip() in source: continue
+        if blob(data) != expected and not a.allow_changed_base:
+            raise ValueError(f'{rel} changed since the verified 2.30.3 source; refusing to overwrite newer code.')
+        result=transform(source)
+        outputs[rel]=once(result,'package com.auraos.music.next',OVERLAY_MARK+'package com.auraos.music.next').encode('utf-8')
+    if releases[0]['version'] == PLAYBACK_VERSION:
+        releases.insert(0,{'version':OVERLAY_VERSION,'name':OVERLAY_NAME,'date':'2026-12-16','notes':OVERLAY_NOTES})
+        outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
+    elif releases[0]['version'] != OVERLAY_VERSION:
         raise ValueError('Unexpected release version; refusing to downgrade.')
     print(f'Validated {len(allfiles)} source/release paths; {len(outputs)} need integration.')
     if a.check: return
@@ -1897,7 +2198,7 @@ def main():
         with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
             for rel in allfiles: z.write(root/rel,rel.as_posix())
         print(f'Full drop-in replacement files: {dest}')
-    print(f'Strata Music {PLAYBACK_VERSION} — {PLAYBACK_NAME} ready for the Android build.')
+    print(f'Strata Music {OVERLAY_VERSION} — {OVERLAY_NAME} ready for the Android build.')
 if __name__=='__main__':
     try: main()
     except Exception as e: print(f'COHESIVE UPDATE STOPPED: {e}',file=sys.stderr);sys.exit(1)
