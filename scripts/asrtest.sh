@@ -1,34 +1,56 @@
 #!/bin/bash
-# Word timing can listen with a speech model. This downloads that model in the emulator (the real download, the real unpacking), has it listen to a clip of read speech
-# whose words are known, and checks that every word is found where it really is. Needs the app already installed + started by smoke.sh.
+# Native acoustic timing test, replaces model download test. App installed by smoke.sh.
+set -euo pipefail
 P=com.auraos.music.next
-command -v ffmpeg >/dev/null || { echo 'FAIL ffmpeg is not installed'; exit 1; }
 mkdir -p at
-ffmpeg -v error -y -i scripts/asrtest/speech.wav -c:a aac -b:a 128k at/speech.m4a
-adb shell am start -n $P/com.auraos.music.next.NextActivity --es asrTest init >/dev/null; sleep 3
-D=/sdcard/Android/data/$P/files/asrtest
-adb shell mkdir -p $D 2>/dev/null
-adb push at/speech.m4a $D/ >/dev/null
-adb shell am start -n $P/com.auraos.music.next.NextActivity --es asrTest run >/dev/null
-for i in $(seq 1 120); do sleep 5; adb logcat -d -s Strata:W | grep -q 'ASRTEST done' && break; done
-adb logcat -d -s Strata:W | grep ASRTEST > atlog.txt
-echo '==ASRTEST=='; cat atlog.txt; echo '==ENDASRTEST=='
+# Three lines of known vowel-like onsets, with quieter bass and short stereo percussion.
 python3 - <<'PY'
-import re
-# where each word starts, as the same model + aligner put them on a computer (seconds)
-EXPECT=[0.36,0.72,1.08,1.76,1.88,2.20,2.56,2.76,3.04,3.28,3.52,3.68,4.12,4.24,4.80,5.28,5.40,5.52]
-bad=0; seen=False
-for ln in open('atlog.txt'):
-    if 'error=' in ln: print('FAIL', ln.strip()); bad+=1
-    m=re.search(r'length=([\d.]+) conf=(-?[\d.]+) listen_ms=(\d+) starts=([\d.,-]+)',ln)
-    if not m: continue
-    seen=True
-    conf=float(m.group(2)); st=[float(x) for x in m.group(4).split(',')]
-    errs=[a-b for a,b in zip(st,EXPECT)]
-    print('listened in %s ms, line confidence %.2f, %d words, worst difference from the computer result %.0f ms'%(m.group(3),conf,len(st),max(abs(e) for e in errs)*1000))
-    if len(st)!=len(EXPECT): print('FAIL word count',len(st)); bad+=1
-    elif max(abs(e) for e in errs)>0.15: print('FAIL words off by (ms):',', '.join('%+.0f'%(e*1000) for e in errs)); bad+=1
-    if conf<-2.5: print('FAIL the model barely heard the clip'); bad+=1
-if not seen and not bad: print('FAIL no result at all'); bad+=1
-raise SystemExit(1 if bad else 0)
+import math, wave, struct
+sr=22050
+starts=[b+j*.42 for b in (.5,3.5,6.5) for j in range(4)]
+with wave.open('at/native.wav','wb') as w:
+    w.setparams((2,2,sr,0,'NONE','not compressed'))
+    data=bytearray()
+    for i in range(sr*10):
+        t=i/sr
+        v=0.
+        for b in starts:
+            d=t-b
+            if 0 <= d < .27:
+                env=min(1,d/.025,(.27-d)/.035)
+                v+=env*(.27*math.sin(2*math.pi*440*t)+.15*math.sin(2*math.pi*880*t)+.09*math.sin(2*math.pi*1320*t))
+        bass=.018*math.sin(2*math.pi*110*t)
+        d=t%.6
+        hit=.055*math.sin(2*math.pi*2900*t)*math.exp(-d*120) if d<.035 else 0
+        data+=struct.pack('<hh',int(32767*(v+bass+hit)),int(32767*(v+bass-hit)))
+    w.writeframes(data)
+PY
+ffmpeg -v error -y -i at/native.wav -c:a aac -b:a 128k at/speech.m4a
+adb shell am start -n $P/com.auraos.music.next.NextActivity --es asrTest init >/dev/null
+sleep 2
+D=/sdcard/Android/data/$P/files/asrtest
+adb shell mkdir -p "$D"
+adb push at/speech.m4a "$D/" >/dev/null
+adb logcat -c
+adb shell am start -n $P/com.auraos.music.next.NextActivity --es asrTest run >/dev/null
+for i in $(seq 1 60); do
+  sleep 2
+  if adb logcat -d -s Strata:W | grep 'ASRTEST done' >/dev/null; then break; fi
+done
+adb logcat -d -s Strata:W | grep ASRTEST > atlog.txt || true
+cat atlog.txt
+python3 - <<'PY'
+import re, math, statistics
+s=open('atlog.txt').read()
+assert 'error=' not in s, s
+assert 'ASRTEST done' in s, 'native timing test timed out'
+m=re.search(r'native_ms=(\d+) starts=([\d.,-]+)',s)
+assert m, 'missing native timing result'
+st=[float(x) for x in m.group(2).split(',')]
+expected=[b+j*.42 for b in (.5,3.5,6.5) for j in range(4)]
+assert len(st)==len(expected) and all(math.isfinite(x) for x in st)
+assert all(b>a for a,b in zip(st,st[1:])), st
+err=[abs(x-y) for x,y in zip(st,expected)]
+print(f'Native timing {m.group(1)} ms; synthetic onset median error {statistics.median(err)*1000:.0f} ms, max {max(err)*1000:.0f} ms')
+assert statistics.median(err)<=.25 and max(err)<=.50, err
 PY

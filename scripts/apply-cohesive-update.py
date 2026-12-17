@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply Strata Music updates through 2.30.4 to the verified native-next snapshot.
+"""Apply Strata Music updates through 2.30.5 to the verified native-next snapshot.
 
 No dependencies. Validates all inputs before writing; leaves unrelated files and old releases alone.
 Run from any directory; root defaults to the repository containing this script.
@@ -1945,6 +1945,227 @@ def overlay_actions(s):
     return s
 
 
+# 2.30.5 — lightweight native timing, no speech model in the Android app.
+VOICE_VERSION = '2.30.5'
+VOICE_NAME = 'The Settings Ecosystem Update'
+VOICE_MARK = '// STRATA-2.30.5: native acoustic lyric timing'
+VOICE_NOTES = [
+    'Removed the downloadable speech model and its ONNX Runtime dependency. The native word-timing engine works entirely on-device without a model download.',
+    'Improved native vocal isolation and consonant-sensitive onset detection, with a robust local threshold to reduce false triggers from loud percussion.',
+    'Improved monotonic syllable alignment: confident acoustic matches anchor the timing, while weaker matches fall back to a speech-duration estimate. Short pauses no longer stretch word highlights unnecessarily.',
+    'Preserve original enhanced LRC word timestamps from providers and imported lyrics; re-time older locally generated lyrics from their retained source on demand.',
+    'Cancel superseded decoding and timing work when skipping songs, and remove the old model cache in the background. Keep the existing lyric controls, offsets and diagnostics.'
+]
+
+def native_voice(s):
+    # Center weighting remains strong for a centered mix but has a floor for widened or doubled vocals.
+    s=once(s,'vm[(size_t)t * NB + k] = mag[(size_t)t * NB + k] * mh * s * s;',
+        'vm[(size_t)t * NB + k] = mag[(size_t)t * NB + k] * mh * (0.08f + 0.92f * s * s);')
+    # Reuse previous compressed bins (one log per bin instead of two), cap transients,
+    # and favor the formant range without dropping consonant information.
+    s=once(s,'    for (int t = 0; t < T; t++) {\n        double e = 0;', '''    float previous[NB] = {0};
+    for (int t = 0; t < T; t++) {
+        double e = 0;''')
+    s=once(s,'''        if (t > 0) for (int k = f0; k <= f1; k++) {
+            double d = log1p(0.05 * vm[(size_t)t * NB + k]) - log1p(0.05 * vm[(size_t)(t - 1) * NB + k]);
+            if (d > 0) fl += d;
+        }''','''        for (int k = f0; k <= f1; k++) {
+            float now = log1pf(0.05f * vm[(size_t)t * NB + k]);
+            float d = now - previous[k]; previous[k] = now;
+            if (t > 0 && d > 0) {
+                double hz = (k + KLO) * binhz;
+                float w = hz < 350 ? 0.35f : (hz < 3000 ? 1.0f : 0.65f);
+                fl += w * fminf(d, 0.75f);
+            }
+        }''')
+    # A loud transient should not determine the threshold for the entire line.
+    s=once(s,'''    float fmax = 1e-6f;
+    for (int t = s; t <= e; t++) if (v->flux[t] > fmax) fmax = v->flux[t];''','''    float fmax = 1e-6f;
+    float mean = 0.0f;
+    for (int t = s; t <= e; t++) mean += v->flux[t];
+    mean /= (float)(e - s + 1);
+    for (int t = s; t <= e; t++) if (v->flux[t] > fmax) fmax = v->flux[t];
+    float ref = fmax < mean * 3.0f ? fmax : fmax * 0.25f + mean * 2.25f;
+    if (ref < 1e-6f) ref = 1e-6f;''')
+    s=once(s,'        if (x < fluxFrac * fmax) continue;', '''        if (x <= 1e-6f || x < fluxFrac * ref) continue;
+        if (!v->voiced[t] && !(t + 1 < T && v->voiced[t + 1]) && !(t + 2 < T && v->voiced[t + 2])) continue;''')
+    s=once(s,'strength[Nc] = x / fmax > 1 ? 1 : x / fmax;', 'strength[Nc] = x / ref > 1 ? 1 : x / ref;')
+    # Use bounded timing penalties and prefer strong nearby matches over distant guesses.
+    s=once(s,'double scale = 1.5 * (dur / (Ns > 0 ? Ns : 1)) + 0.1;', 'double scale = fmin(0.32, fmax(0.09, 0.90 * dur / (Ns > 0 ? Ns : 1) + 0.035));')
+    s=once(s,'if (nmatch >= (Ns * 2 + 4) / 5 && nmatch >= 2) {','if (nmatch >= (Ns * 3 + 4) / 5 && nmatch >= 2) {')
+    # Original code retained partial DP matches even if quality was too low. Restore the prior in that case.
+    s=once(s,'''            prev = j;
+        }
+    }
+    // a start that lands in silence''','''            prev = j;
+        }
+    } else {
+        for (int j = 0; j < Ns; j++) tsyl[j] = exp_t[j];
+    }
+    // a start that lands in silence''')
+    # Prevent forward-only silence correction from collapsing a long string of syllables into the last frame.
+    s=once(s,'''    for (int j = 1; j < Ns; j++) if (tsyl[j] < tsyl[j - 1] + 0.04) tsyl[j] = tsyl[j - 1] + 0.04;''','''    double gap = fmin(0.04, fmax(0.0, (te - ts) / (Ns + 1)));
+    for (int j = 0; j < Ns; j++) {
+        double lo = j == 0 ? ts : tsyl[j - 1] + gap;
+        double hi = te - (Ns - j) * gap;
+        if (hi < lo) hi = lo;
+        tsyl[j] = fmin(hi, fmax(lo, tsyl[j]));
+    }''')
+    return s
+
+def lightweight_aligner(s):
+    s=once(s,'const val GEN = 4','const val GEN = 5')
+    s=once(s,'private val judged = HashMap<String, Int>()','private val judged = java.util.concurrent.ConcurrentHashMap<String, Int>()')
+    s=once(s,'''        // (a song timed before the speech model was on this phone is timed again once it is)
+        val wantsSpeech = speechWanted() && !rec.optBoolean("speechTried")
+        if ((rec.optInt("alignGen", 0) >= GEN && !wantsSpeech) || rec.optBoolean("instrumental") || rec.optBoolean("none")) return no()''','''        if (rec.optInt("alignGen", 0) >= GEN || rec.optBoolean("instrumental") || rec.optBoolean("none")) return no()''')
+    # Native provider timestamps must not be touched even when stored in syncedSrc.
+    s=once(s,'''        return if (Online.parseLrc(src).size >= 2) true else no()''','''        val lines = Online.parseLrc(src)
+        return if (lines.size >= 2 && lines.any { it.text.isNotBlank() && !it.tagged }) true else no()''')
+    # Preserve enhanced timestamps for provider/import unless user explicitly requests re-sync.
+    s=once(s,'''        r.put("syncedSrc", src); r.put("synced", src); r.remove("aligned"); r.remove("alignGen")''','''        // A manual resync starts from the line stamps, even if the source supplied word tags.
+        val plain = Online.parseLrc(src).joinToString("\\n") { "[${WordTiming.stamp(it.ms / 1000.0)}]${it.text}" }
+        r.put("syncedSrc", plain); r.put("synced", plain); r.remove("aligned"); r.remove("alignGen")''')
+    # Cancel stale requests before expensive work; restore worker-thread priority afterwards.
+    s=between(s,'    private fun stepAside(urgent: Boolean)', '    private fun bumpLater()', '''    private fun stepAside(urgent: Boolean, id: String) {
+        if ((!urgent && urgentN.get() > 0) || (urgent && latestUrgent != null && latestUrgent != id)) throw Yielded()
+    }
+
+    private suspend fun run(s: Song, urgent: Boolean): Boolean {
+        val rec = recOf(s.id) ?: return false
+        val src = sourceOf(rec)
+        fun fail(why: String): Boolean {
+            Diag.log("word timing ${s.title}: $why")
+            if (recOf(s.id) === rec && sourceOf(rec) == src) {
+                rec.put("alignGen", GEN); Store.save(); _failed.value = _failed.value + s.id
+            }
+            return false
+        }
+        val tid = android.os.Process.myTid()
+        val priority = android.os.Process.getThreadPriority(tid)
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            stepAside(urgent, s.id)
+            val lines = if (src != null) Online.parseLrc(src) else emptyList()
+            if (src == null || lines.size < 2) return fail("no timed lines to work from")
+            if (!Voice.load()) return fail("the timing engine isn't available on this phone")
+            val offsets = Store.settings().optJSONObject("offsets")
+            val offset = offsets?.optDouble(s.id, 0.0)?.takeIf { it.isFinite() } ?: 0.0
+            val t0 = System.currentTimeMillis()
+            // Decode once, without intermediate model passes. Cancel at decoder progress callbacks.
+            val pcm = PcmLoader.load(File(Store.app.filesDir, s.path), { _progress.value = 0.02f + 0.33f * it; stepAside(urgent, s.id) })
+            val t1 = System.currentTimeMillis()
+            stepAside(urgent, s.id)
+            if (pcm.n < PcmLoader.RATE * 8) return fail("the song is too short")
+            val timed = WordTiming.align(pcm, lines, offset) { _progress.value = it; stepAside(urgent, s.id) }
+                ?: return fail("no line could be lined up with the singing")
+            stepAside(urgent, s.id)
+            // Never overwrite lyrics that the listener imported or changed while the worker was running.
+            if (recOf(s.id) !== rec || sourceOf(rec) != src || (offsets?.optDouble(s.id, 0.0)?.takeIf { it.isFinite() } ?: 0.0) != offset) return false
+            rec.put("syncedSrc", src); rec.put("synced", timed.render(null).trimEnd()); rec.put("aligned", true)
+            rec.put("alignGen", GEN); rec.remove("speech"); rec.remove("speechTried")
+            offsets?.remove(s.id)
+            Store.save()
+            Diag.log("word timing ${s.title}: native v$GEN, read ${t1 - t0} ms, align ${System.currentTimeMillis() - t1} ms, placed ${timed.placed}/${lines.size}, shift ${WordTiming.sign(timed.shift)}")
+            _failed.value = _failed.value - s.id
+            bumpLater()
+            return true
+        } catch (_: Yielded) {
+            return false
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return fail(e.message ?: e.javaClass.simpleName)
+        } finally {
+            try { android.os.Process.setThreadPriority(tid, priority) } catch (_: Exception) { }
+        }
+    }
+
+''')
+    # Respect cancellation when the multi-piece decoder calls its progress callback; do not fall back to full decode on cancellation.
+    return s
+
+def native_wordtiming(s):
+    # True enhanced-LRC lines should keep their own timing, even in a mixed tagged/untagged lyric file.
+    s=once(s,'if (w != null && parts.isNotEmpty()) {','if (w != null && parts.isNotEmpty() && !line.tagged) {')
+    s=once(s,'val shift = (offset + residual).coerceIn(-3.0, 3.0)', 'val shift = if (lines.any { it.tagged }) offset else (offset + residual).coerceIn(-3.0, 3.0)')
+    # Allow rapid rap words to retain their order without overrunning very short lines.
+    s=once(s,'''                    for (k in ss.indices) {
+                        ss[k] = max(ss[k] + 0.03, first)
+                        if (k > 0) ss[k] = max(ss[k], ss[k - 1] + 0.06)        // words never pile up on the same instant
+                    }''','''                    val minGap = min(0.045, max(0.0, (lastOK - first) / max(1, ss.size)))
+                    for (k in ss.indices) {
+                        ss[k] = max(ss[k], first)
+                        if (k > 0) ss[k] = max(ss[k], ss[k - 1] + minGap)
+                    }''')
+    s=once(s,'val stop = min(max(ee[k] + 0.03, ss[k] + 0.1), nextStart)','val stop = min(max(ee[k], ss[k] + 0.045), max(ss[k], nextStart))')
+    s=once(s,'                    val lastOK = max(sl.first, sl.second - 0.12)\n                    val first = max(sl.first, prevStamp)','                    val first = max(sl.first, prevStamp)\n                    val lastOK = max(first, sl.second - 0.05)')
+    # Don't let an ad-lib's end push forward the next main lyric line.
+    s=once(s,'if (q > 0) { found[i] = true; done++; prevEnd = endOut[0] }','if (q > 0) { found[i] = true; done++; if (!isAdlib(line.text)) prevEnd = endOut[0] }')
+    return s
+
+def no_model_settings(s):
+    return between(s,'            SSwitch(SG.Lyrics, "Listen for the words",', '            SRow(SG.Library, "LRC Providers",', '''            SRow(SG.Lyrics, "Native lyric timing", "Offline vocal and syllable alignment. No speech model or download required.", value = "On-device"); Div()
+''')
+
+def no_model_activity(s):
+    return once(s,'        Store.init(this)', '''        Store.init(this)
+        Store.scope.launch { SpeechModel.removeLegacyCache() }''')
+
+def retire_model(s):
+    # Leave only a small migration helper at the former model's location. No model/network/inference code remains.
+    return '''package com.auraos.music.next
+
+import java.io.File
+
+internal object SpeechModel {
+    fun removeLegacyCache() {
+        try { File(Store.app.filesDir, "speech").deleteRecursively() } catch (_: Exception) { }
+    }
+}
+'''
+
+def no_model_report(s):
+    a='        r.append("Speech model:'
+    if s.count(a)!=1: raise ValueError('missing report anchor')
+    start=s.index(a);end=s.index('\n',start)
+    return s[:start]+'''        r.append("Timing engine: native acoustic alignment v${ForcedAligner.GEN} · no speech model · Bluetooth delay ${if (AudioRoute.bluetooth.value) "${AudioRoute.delayMs()} ms" else "none (no Bluetooth output)"}\\n")'''+s[end:]
+
+def native_selftest(s):
+    return between(s,'    /** Speech model test, started by CI:', '\n}', '''    /** Native timing integration test. The existing CI entry point is retained, but no download is needed. */
+    fun asr(ctx: Context, arg: String) {
+        val dir = ctx.getExternalFilesDir("asrtest") ?: return
+        if (arg == "init") { Log.w("Strata", "ASRTEST dir=${dir.absolutePath}"); return }
+        thread(name = "native-timing-test") {
+            try {
+                val pcm = PcmLoader.load(File(dir, "speech.m4a"))
+                check(Voice.load()) { "native voice unavailable" }
+                val voice = Voice.nAnalyze(pcm.left, pcm.right, pcm.n, PcmLoader.RATE)
+                check(voice != 0L) { "no acoustic analysis" }
+                val t = System.currentTimeMillis()
+                try {
+                    val all = ArrayList<Double>()
+                    for (base in listOf(0.5, 3.5, 6.5)) {
+                        val starts = DoubleArray(4); val ends = DoubleArray(4); val end = DoubleArray(1)
+                        val q = Voice.nAlignLine(voice, base - 0.15, base + 2.2, 0.0, base, 0.2, IntArray(4) { 1 }, IntArray(4), starts, ends, end)
+                        check(q > 0 && starts.all { it.isFinite() } && (1 until starts.size).all { starts[it] > starts[it - 1] }) { "invalid timing at $base" }
+                        check(starts.indices.all { ends[it].isFinite() && ends[it] >= starts[it] }) { "invalid word end" }
+                        all.addAll(starts.toList())
+                    }
+                    Log.w("Strata", "ASRTEST native_ms=${System.currentTimeMillis() - t} starts=${all.joinToString(",") { "%.3f".format(java.util.Locale.US, it) }}")
+                } finally { Voice.nFree(voice) }
+            } catch (e: Throwable) { Log.w("Strata", "ASRTEST error=${e.javaClass.simpleName}: ${e.message}") }
+            finally { Log.w("Strata", "ASRTEST done") }
+        }
+    }
+''')
+
+def no_onnx(s):
+    s=once(s,'    nextImplementation "com.microsoft.onnxruntime:onnxruntime-android:1.20.0"\n','')
+    s=once(s,'    nextImplementation "org.apache.commons:commons-compress:1.21"\n','')
+    return s
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=pathlib.Path,default=ROOT);p.add_argument('--check',action='store_true');p.add_argument('--artifact',type=pathlib.Path);p.add_argument('--allow-changed-base',action='store_true',help='Advanced: only if you have manually reviewed the source changes; exact anchors are still required.')
     a=p.parse_args(); root=a.root.resolve(); outputs={}; allfiles=[]
@@ -1962,7 +2183,7 @@ def main():
         if not (root/rel).is_file(): raise ValueError(f'Missing new source file: {rel}')
         allfiles.append(rel)
     rel_data=json.loads((root/RELEASE).read_text(encoding='utf-8')); releases=rel_data['releases'];allfiles.append(RELEASE)
-    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION,MARKER_VERSION,SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
+    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION,MARKER_VERSION,SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
         if releases[0]['version']!='2.28.0': raise ValueError(f"Expected 2.28.0; found {releases[0]['version']}. Refusing to overwrite release history.")
         releases.insert(0,{'version':VERSION,'name':NAME,'date':'2026-12-15','notes':NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
@@ -1978,7 +2199,7 @@ def main():
     if releases[0]['version'] == VERSION:
         releases.insert(0,{'version':FIX_VERSION,'name':FIX_NAME,'date':'2026-12-15','notes':FIX_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
+    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in PERF_FUNCS.items():
         rel=BASE/name
@@ -1991,7 +2212,7 @@ def main():
     if releases[0]['version'] == FIX_VERSION:
         releases.insert(0,{'version':PERF_VERSION,'name':PERF_NAME,'date':'2026-12-15','notes':PERF_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
+    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in LYRIC_FUNCS.items():
         rel=BASE/name
@@ -2006,7 +2227,7 @@ def main():
     if releases[0]['version'] == PERF_VERSION:
         releases.insert(0,{'version':LYRIC_VERSION,'name':LYRIC_NAME,'date':'2026-12-15','notes':LYRIC_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
+    elif releases[0]['version'] not in (LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'LyricsCarousel.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -2020,7 +2241,7 @@ def main():
     if releases[0]['version'] == LYRIC_VERSION:
         releases.insert(0,{'version':MARKER_VERSION,'name':MARKER_NAME,'date':'2026-12-15','notes':MARKER_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
+    elif releases[0]['version'] not in (MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in SMOOTH_FUNCS.items():
         rel=BASE/name
@@ -2035,7 +2256,7 @@ def main():
     if releases[0]['version'] == MARKER_VERSION:
         releases.insert(0,{'version':SMOOTH_VERSION,'name':SMOOTH_NAME,'date':'2026-12-16','notes':SMOOTH_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
+    elif releases[0]['version'] not in (SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'PlayerUi.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -2049,7 +2270,7 @@ def main():
     if releases[0]['version'] == SMOOTH_VERSION:
         releases.insert(0,{'version':SWIPE_VERSION,'name':SWIPE_NAME,'date':'2026-12-16','notes':SWIPE_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
+    elif releases[0]['version'] not in (SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (('Ui.kt','06714494d9628d6c281c7385e96ba5078511692e', fullscreen_ui), ('PlayerUi.kt','c082efef5a2f929e951446358fba6970931a9dc6', fullscreen_player)):
         rel=BASE/name
@@ -2064,7 +2285,7 @@ def main():
     if releases[0]['version'] == SWIPE_VERSION:
         releases.insert(0,{'version':FULLCOVER_VERSION,'name':FULLCOVER_NAME,'date':'2026-12-16','notes':FULLCOVER_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
+    elif releases[0]['version'] not in (FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'PlayerUi.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -2078,7 +2299,7 @@ def main():
     if releases[0]['version'] == FULLCOVER_VERSION:
         releases.insert(0,{'version':SHAPE_VERSION,'name':SHAPE_NAME,'date':'2026-12-16','notes':SHAPE_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
+    elif releases[0]['version'] not in (SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (('PlayerUi.kt','b7f823f1b3bc775c351806e9d6e4d7f4839ecb9f', themed_player), ('NextActivity.kt','b9fe0627d141084788a9fefac4a3b8917eb10330', themed_navigation)):
         rel=BASE/name
@@ -2093,7 +2314,7 @@ def main():
     if releases[0]['version'] == SHAPE_VERSION:
         releases.insert(0,{'version':THEME_VERSION,'name':THEME_NAME,'date':'2026-12-16','notes':THEME_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
+    elif releases[0]['version'] not in (THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     # The settings hub is an original repository source file. Verify its Git blob before patching.
     for name, expected, transform in (
@@ -2112,7 +2333,7 @@ def main():
     if releases[0]['version'] == THEME_VERSION:
         releases.insert(0,{'version':ECOSYSTEM_VERSION,'name':ECOSYSTEM_NAME,'date':'2026-12-16','notes':ECOSYSTEM_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
+    elif releases[0]['version'] not in (ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'SettingsHub.kt'
     data=outputs[rel] if rel in outputs else (root/rel).read_bytes()
@@ -2125,7 +2346,7 @@ def main():
     if releases[0]['version'] == ECOSYSTEM_VERSION:
         releases.insert(0,{'version':DISCORD_VERSION,'name':DISCORD_NAME,'date':'2026-12-16','notes':DISCORD_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
+    elif releases[0]['version'] not in (DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (
         ('Ui.kt', 'd19b2456b0b97b8bd1d34dd0c37f78b5f320c5b8', navigation_ui),
@@ -2144,7 +2365,7 @@ def main():
     if releases[0]['version'] == DISCORD_VERSION:
         releases.insert(0,{'version':NAV_VERSION,'name':NAV_NAME,'date':'2026-12-16','notes':NAV_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION):
+    elif releases[0]['version'] not in (NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (
         ('NextActivity.kt', '27a0083fcf42126ab0858d6f98a861bf93485146', responsive_activity),
@@ -2164,7 +2385,7 @@ def main():
     if releases[0]['version'] == NAV_VERSION:
         releases.insert(0,{'version':PLAYBACK_VERSION,'name':PLAYBACK_NAME,'date':'2026-12-16','notes':PLAYBACK_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (PLAYBACK_VERSION, OVERLAY_VERSION):
+    elif releases[0]['version'] not in (PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (
         ('Ui.kt', 'b4a0b418da0ca321cb43c062ae46a7644d5e5e99', overlay_ui),
@@ -2186,7 +2407,35 @@ def main():
     if releases[0]['version'] == PLAYBACK_VERSION:
         releases.insert(0,{'version':OVERLAY_VERSION,'name':OVERLAY_NAME,'date':'2026-12-16','notes':OVERLAY_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] != OVERLAY_VERSION:
+    elif releases[0]['version'] not in (OVERLAY_VERSION, VOICE_VERSION):
+        raise ValueError('Unexpected release version; refusing to downgrade.')
+    # Voice engine changes include native C and the build dependency list.
+    for rel, expected, transform in (
+        (BASE/'ForcedAligner.kt', 'be72ce109b8cb61b57bb660814f4f104f240a3c3', lightweight_aligner),
+        (BASE/'WordTiming.kt', '82fd2b2fba4396f831a6a848ecea4fa7fab8ea51', native_wordtiming),
+        (BASE/'SettingsHub.kt', 'ec6b91466275c44e2760557d0b040608e299288b', no_model_settings),
+        (BASE/'NextActivity.kt', 'e3389bc221fe90fd0e6b283009f8ab3a59fd7c7a', no_model_activity),
+        (BASE/'SpeechModel.kt', 'e013248e9bf5330320bbfc6dfd895bfc9b687c2d', retire_model),
+        (BASE/'TimingReport.kt', '9ce9e8b860071227a948fd018f62c51bae91625b', no_model_report),
+        (BASE/'SelfTest.kt', '788c60b8a781403720edeb080a4aaf63f9fe4762', native_selftest),
+        (pathlib.Path('android/app/src/next/cpp/voice/strata_voice.c'), 'e799347e9b25226d0576e1424e570dbc8b719869', native_voice),
+        (pathlib.Path('android/app/build.gradle'), '91bdff751d0069d51ae5a0a998da722793b123eb', no_onnx),
+    ):
+        if rel not in allfiles: allfiles.append(rel)
+        data=outputs[rel] if rel in outputs else (root/rel).read_bytes()
+        source=data.decode('utf-8')
+        if VOICE_MARK in source: continue
+        if blob(data)!=expected and not a.allow_changed_base:
+            raise ValueError(f'{rel} changed since the audited 2.30.4 source; refusing to overwrite newer code.')
+        result=transform(source)
+        if rel.suffix == '.kt':
+            result=once(result,'package com.auraos.music.next',VOICE_MARK+'\npackage com.auraos.music.next')
+        else: result=VOICE_MARK+'\n'+result
+        outputs[rel]=result.encode('utf-8')
+    if releases[0]['version'] == OVERLAY_VERSION:
+        releases.insert(0,{'version':VOICE_VERSION,'name':VOICE_NAME,'date':'2026-12-16','notes':VOICE_NOTES})
+        outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
+    elif releases[0]['version'] != VOICE_VERSION:
         raise ValueError('Unexpected release version; refusing to downgrade.')
     print(f'Validated {len(allfiles)} source/release paths; {len(outputs)} need integration.')
     if a.check: return
@@ -2198,7 +2447,7 @@ def main():
         with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
             for rel in allfiles: z.write(root/rel,rel.as_posix())
         print(f'Full drop-in replacement files: {dest}')
-    print(f'Strata Music {OVERLAY_VERSION} — {OVERLAY_NAME} ready for the Android build.')
+    print(f'Strata Music {VOICE_VERSION} — {VOICE_NAME} ready for the Android build.')
 if __name__=='__main__':
     try: main()
     except Exception as e: print(f'COHESIVE UPDATE STOPPED: {e}',file=sys.stderr);sys.exit(1)
