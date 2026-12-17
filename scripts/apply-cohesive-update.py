@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply Strata Music updates through 2.30.2 to the verified native-next snapshot.
+"""Apply Strata Music updates through 2.30.3 to the verified native-next snapshot.
 
 No dependencies. Validates all inputs before writing; leaves unrelated files and old releases alone.
 Run from any directory; root defaults to the repository containing this script.
@@ -1464,6 +1464,208 @@ def navigation_library(s):
     s=once(s,'PlaylistActionSheet(name, onRemoved = { Nav.back() }, onRenamed = { Nav.back() })','PlaylistActionSheet(name, onRemoved = { Nav.backIfCurrent(visit) }, onRenamed = { Nav.backIfCurrent(visit) })')
     return s
 
+PLAYBACK_VERSION = '2.30.3'
+PLAYBACK_NAME = 'The Settings Ecosystem Update'
+PLAYBACK_MARK = '// STRATA-2.30.3: responsive track changes and expressive library paging\n'
+PLAYBACK_NOTES = [
+    'Queue metadata preparation and session serialization move off the UI thread. Superseded queue preparations are cancelled and session writes are serialized.',
+    'Album-based theme colors now resolve once across both UI layers and commit after the track handoff instead of animating every library row for every frame. Lyric prioritization no longer starts twice.',
+    'Playback history is updated off the UI thread, and notification artwork is bounded to 512 pixels and prepared asynchronously. Full-resolution in-app artwork is unchanged.',
+    'Albums, Artists, Songs and Playlists now use the fullscreen player’s finger-driven scale and opacity easing, with the same 74% unfocused size. Navigation headers and dock stay anchored; reduced-motion and back gestures are preserved.',
+    'Album and artist page accent extraction no longer blocks composition, and the dock’s playback-position refresh is isolated from the tab bar.'
+]
+
+
+def responsive_activity(s):
+    s=once(s,'setContent { Themed { BgApp() } }','setContent { Themed(drivesTheme = true) { BgApp() } }')
+    s=once(s,'import androidx.compose.ui.graphics.graphicsLayer\n','import androidx.compose.ui.graphics.graphicsLayer\nimport androidx.compose.ui.graphics.TransformOrigin\n')
+    s=once(s,'fun Themed(content: @Composable () -> Unit) {','fun Themed(drivesTheme: Boolean = false, content: @Composable () -> Unit) {')
+    s=once(s,'@Composable\nfun Themed(drivesTheme:', '''// The app has two Compose roots. Only one resolves the track theme and schedules lyrics.
+private object TrackTheme { var coverColor by mutableStateOf<Color?>(null) }
+
+@Composable
+fun Themed(drivesTheme:''')
+    s=once(s,'''        val cur = q.getOrNull(curIdx)?.let { s -> songs.firstOrNull { it.id == s.id } ?: s }
+        // the whole app takes the playing song's cover colour (like --accent)''','''        val cur = remember(songs, q, curIdx) { q.getOrNull(curIdx)?.let { s -> songs.firstOrNull { it.id == s.id } ?: s } }
+        // the whole app takes the playing song's cover colour (like --accent)''')
+    s=once(s,'''        val fromCover by produceState<androidx.compose.ui.graphics.Color?>(null, coverId, follow) {
+            if (!follow || coverId.isNullOrEmpty()) { value = null; return@produceState }
+            value = withContext(Dispatchers.Default) { Accents.of(Store.coverFile(coverId)) }
+        }''','''        if (drivesTheme) {
+            LaunchedEffect(coverId, follow) {
+                if (!follow || coverId.isNullOrEmpty()) { TrackTheme.coverColor = null; return@LaunchedEffect }
+                // Retain the old hue during a rapid skip. Publish only the last resolved cover.
+                delay(120)
+                TrackTheme.coverColor = withContext(Dispatchers.Default) { Accents.of(Store.coverFile(coverId)) }
+            }
+            LaunchedEffect(cur?.id) {
+                delay(350)
+                cur?.let { ForcedAligner.prioritize(it) }
+            }
+        }
+        val fromCover = TrackTheme.coverColor''')
+    s=once(s,'''        val acc by animateColorAsState(target, Motion.move(600), label = "acc")
+        SideEffect { C.seed = acc }
+        // the cover's two background colours are worked out now, in the background, so the player never stops to do it when it opens
+        LaunchedEffect(cur?.id) { cur?.let { ForcedAligner.prioritize(it) } }
+        LaunchedEffect(cur?.cover) { cur?.cover?.takeIf { it.isNotEmpty() }?.let { c -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Accents.pal(Store.coverFile(c)) } } }''','''        // The global seed is read by every row, every glass surface and both roots.
+        // Commit it once rather than forcing full-screen recomposition at display refresh rate.
+        val acc = target
+        if (drivesTheme) SideEffect { if (C.seed != acc) C.seed = acc }''')
+    s=once(s,'''        HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = Nav.stack.isEmpty()) { page ->
+            when (order.getOrElse(page) { 2 }) { 0 -> AlbumsScreen(); 1 -> ArtistsScreen(); 2 -> SongsScreen(); else -> PlaylistsScreen() }
+        }''','''        HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = Nav.stack.isEmpty()) { page ->
+            // Same motion language as the fullscreen player. Read the offset only in the layer.
+            Box(Modifier.fillMaxSize().graphicsLayer {
+                val off = kotlin.math.abs(pager.currentPage - page + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+                val eased = if (motion && !saving) off * off * (3f - 2f * off) else 0f
+                val k = 1f - 0.26f * eased
+                transformOrigin = TransformOrigin(0.5f, 0.94f)
+                scaleX = k; scaleY = k
+                alpha = 1f - 0.30f * eased
+            }) {
+                when (order.getOrElse(page) { 2 }) { 0 -> AlbumsScreen(); 1 -> ArtistsScreen(); 2 -> SongsScreen(); else -> PlaylistsScreen() }
+            }
+        }''')
+    s=once(s,'''    val acc = accent
+    val liquid by Prefs.liquid.collectAsState()''','''    val confirmedId by remember { derivedStateOf { stS.value.id } }
+    val acc = accent
+    val liquid by Prefs.liquid.collectAsState()''')
+    s=once(s,'''    val cur = q.getOrNull(curIdx)?.let { s -> songs.firstOrNull { it.id == s.id } ?: s }
+    val confirmedId''','''    val cur = remember(songs, q, curIdx) { q.getOrNull(curIdx)?.let { s -> songs.firstOrNull { it.id == s.id } ?: s } }
+    val confirmedId''')
+    s=once(s,'''    var lastId by remember { mutableStateOf("") }
+    var lastCoverId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(cur?.id) {
+        val c = cur ?: return@LaunchedEffect
+        if (lastId.isNotEmpty() && lastId != c.id && Sleep.endOfSong.value) { Sleep.endOfSong.value = false; NativePlayer.toggle() }
+        if (lastId.isNotEmpty() && lastId != c.id) Store.update(listOf(c.id)) { put("plays", optInt("plays") + 1); put("lastPlayed", System.currentTimeMillis()) }
+        lastId = c.id
+        if (c.cover != lastCoverId) {
+            lastCoverId = c.cover
+            val bytes = if (c.cover.isEmpty()) null else withContext(Dispatchers.IO) { try { Store.coverFile(c.cover).readBytes() } catch (_: Exception) { null } }
+            NativePlayer.artwork(c.id, bytes)
+        }
+        Ctl.save()
+    }''','''    var lastId by remember { mutableStateOf("") }
+    LaunchedEffect(cur?.id, confirmedId) {
+        val c = cur ?: return@LaunchedEffect
+        if (c.id != confirmedId) return@LaunchedEffect // queue preparation may precede the engine handoff
+        if (lastId.isNotEmpty() && lastId != c.id && Sleep.endOfSong.value) { Sleep.endOfSong.value = false; NativePlayer.toggle() }
+        if (lastId.isNotEmpty() && lastId != c.id) {
+            val playedAt = System.currentTimeMillis()
+            // Keep each play even if another skip cancels this composable's effect.
+            Store.scope.launch {
+                delay(400)
+                Store.update(listOf(c.id)) { put("plays", optInt("plays") + 1); put("lastPlayed", maxOf(optLong("lastPlayed"), playedAt)) }
+            }
+        }
+        lastId = c.id
+        Ctl.save()
+    }
+    LaunchedEffect(cur?.id, cur?.cover, confirmedId) {
+        val c = cur ?: return@LaunchedEffect
+        if (c.id != confirmedId) return@LaunchedEffect
+        delay(180)
+        val bytes = if (c.cover.isEmpty()) null else withContext(Dispatchers.IO) { sessionArtwork(Store.coverFile(c.cover)) }
+        if (NativePlayer.state.value.id == c.id) NativePlayer.artwork(c.id, bytes)
+    }''')
+    anchor='/** the controls layer: tab headers, selection bar, messages, the dock, the player panel, menus and dialogs */'
+    s=once(s,anchor,'''/** Only Android's media-session artwork is bounded; the in-app cover stays full resolution. */
+private fun sessionArtwork(file: java.io.File): ByteArray? = runCatching {
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1024) sample *= 2
+    val bitmap = android.graphics.BitmapFactory.decodeFile(file.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return@runCatching null
+    try {
+        val scale = minOf(1f, 512f / maxOf(bitmap.width, bitmap.height))
+        val small = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).roundToInt().coerceAtLeast(1), (bitmap.height * scale).roundToInt().coerceAtLeast(1), true) else bitmap
+        try { java.io.ByteArrayOutputStream().use { out -> if (small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)) out.toByteArray() else null } }
+        finally { if (small !== bitmap) small.recycle() }
+    } finally { bitmap.recycle() }
+}.getOrNull()
+
+'''+anchor)
+    return s
+
+
+def responsive_prefs(s):
+    s=once(s,'import kotlinx.coroutines.launch\n','import kotlinx.coroutines.launch\nimport kotlinx.coroutines.Job\nimport kotlinx.coroutines.SupervisorJob\nimport kotlinx.coroutines.withContext\n')
+    s=once(s,'''    private val scope = CoroutineScope(Dispatchers.Main)
+    private val file get() = File(Store.root, "session.json")''','''    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private var loadJob: Job? = null
+    private var saveJob: Job? = null
+    private val file get() = File(Store.root, "session.json")''')
+    s=once(s,'''    private fun load(ctx: Context, l: List<Song>, i: Int, pos: Long, play: Boolean, keep: Boolean = false) {
+        queue.value = l
+        scope.launch {
+            NativePlayer.loadItems(ctx, l.map { itemOf(it) }, i, pos, play, keep)
+            NativePlayer.repeat(Prefs.repeat.value)
+        }
+        save()
+    }''','''    private fun load(ctx: Context, l: List<Song>, i: Int, pos: Long, play: Boolean, keep: Boolean = false) {
+        queue.value = l
+        loadJob?.cancel()
+        loadJob = scope.launch {
+            val items = withContext(Dispatchers.Default) { l.map { itemOf(it) } }
+            // The Media3 engine remains on its own required application thread.
+            NativePlayer.loadItems(ctx, items, i, pos, play, keep)
+            NativePlayer.repeat(Prefs.repeat.value)
+            NativePlayer.refresh()
+            save()
+        }
+    }''')
+    s=once(s,'''    fun save() {
+        val st = NativePlayer.state.value
+        val j = JSONObject().put("queue", JSONArray(queue.value.take(2000).map { it.id })).put("index", st.index).put("t", st.pos / 1000.0)
+            .put("shuffle", Prefs.shuffle.value).put("repeat", listOf("off", "all", "one")[Prefs.repeat.value]).put("ctx", context.value)
+        Store.scope.launch { try { file.writeText(j.toString()) } catch (_: Exception) { } }
+    }''','''    @Synchronized fun save() {
+        val st = NativePlayer.state.value
+        val songs = queue.value; val shuffled = Prefs.shuffle.value
+        val repeat = Prefs.repeat.value; val label = context.value
+        saveJob?.cancel()
+        saveJob = sessionScope.launch {
+            try {
+                val j = JSONObject().put("queue", JSONArray(songs.take(2000).map { it.id })).put("index", st.index).put("t", st.pos / 1000.0)
+                    .put("shuffle", shuffled).put("repeat", listOf("off", "all", "one")[repeat.coerceIn(0, 2)]).put("ctx", label)
+                val dest = file; val tmp = File(dest.path + ".tmp")
+                tmp.writeText(j.toString()); if (!tmp.renameTo(dest)) { dest.writeText(j.toString()); tmp.delete() }
+            } catch (_: Exception) { }
+        }
+    }''')
+    return s
+
+
+def responsive_library(s):
+    s=once(s,'    val c = remember(cover) { Accents.of(if (cover.isEmpty()) null else Store.coverFile(cover)) } ?: accent','''    val resolved by produceState<androidx.compose.ui.graphics.Color?>(null, cover) {
+        value = if (cover.isEmpty()) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Accents.of(Store.coverFile(cover)) }
+    }
+    val c = resolved ?: accent''')
+    return s
+
+
+def responsive_player(s):
+    a=s.index('fun Dock(cur: Song?'); b=s.index('val OpenSpring',a)
+    chunk=s[a:b]
+    chunk=once(chunk,'    val st by NativePlayer.state.collectAsState()\n','')
+    chunk=once(chunk,'                MiniBar(cur, st, onOpen)','                DockMini(cur, onOpen)')
+    s=s[:a]+chunk+s[b:]
+    s=once(s,'@Composable\ninternal fun MiniBar(s: Song, st: NativePlayer.St, onOpen: () -> Unit) {','''// Playback clock invalidates only this child, not the library's tab/dock layout.
+@Composable
+private fun DockMini(s: Song, onOpen: () -> Unit) {
+    val st by NativePlayer.state.collectAsState()
+    MiniBar(s, st, onOpen)
+}
+
+@Composable
+internal fun MiniBar(s: Song, st: NativePlayer.St, onOpen: () -> Unit) {''')
+    return s
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=pathlib.Path,default=ROOT);p.add_argument('--check',action='store_true');p.add_argument('--artifact',type=pathlib.Path);p.add_argument('--allow-changed-base',action='store_true',help='Advanced: only if you have manually reviewed the source changes; exact anchors are still required.')
     a=p.parse_args(); root=a.root.resolve(); outputs={}; allfiles=[]
@@ -1481,7 +1683,7 @@ def main():
         if not (root/rel).is_file(): raise ValueError(f'Missing new source file: {rel}')
         allfiles.append(rel)
     rel_data=json.loads((root/RELEASE).read_text(encoding='utf-8')); releases=rel_data['releases'];allfiles.append(RELEASE)
-    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION,MARKER_VERSION,SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION):
+    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION,MARKER_VERSION,SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
         if releases[0]['version']!='2.28.0': raise ValueError(f"Expected 2.28.0; found {releases[0]['version']}. Refusing to overwrite release history.")
         releases.insert(0,{'version':VERSION,'name':NAME,'date':'2026-12-15','notes':NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
@@ -1497,7 +1699,7 @@ def main():
     if releases[0]['version'] == VERSION:
         releases.insert(0,{'version':FIX_VERSION,'name':FIX_NAME,'date':'2026-12-15','notes':FIX_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION):
+    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in PERF_FUNCS.items():
         rel=BASE/name
@@ -1510,7 +1712,7 @@ def main():
     if releases[0]['version'] == FIX_VERSION:
         releases.insert(0,{'version':PERF_VERSION,'name':PERF_NAME,'date':'2026-12-15','notes':PERF_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION):
+    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in LYRIC_FUNCS.items():
         rel=BASE/name
@@ -1525,7 +1727,7 @@ def main():
     if releases[0]['version'] == PERF_VERSION:
         releases.insert(0,{'version':LYRIC_VERSION,'name':LYRIC_NAME,'date':'2026-12-15','notes':LYRIC_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION):
+    elif releases[0]['version'] not in (LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'LyricsCarousel.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -1539,7 +1741,7 @@ def main():
     if releases[0]['version'] == LYRIC_VERSION:
         releases.insert(0,{'version':MARKER_VERSION,'name':MARKER_NAME,'date':'2026-12-15','notes':MARKER_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION):
+    elif releases[0]['version'] not in (MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in SMOOTH_FUNCS.items():
         rel=BASE/name
@@ -1554,7 +1756,7 @@ def main():
     if releases[0]['version'] == MARKER_VERSION:
         releases.insert(0,{'version':SMOOTH_VERSION,'name':SMOOTH_NAME,'date':'2026-12-16','notes':SMOOTH_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION):
+    elif releases[0]['version'] not in (SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'PlayerUi.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -1568,7 +1770,7 @@ def main():
     if releases[0]['version'] == SMOOTH_VERSION:
         releases.insert(0,{'version':SWIPE_VERSION,'name':SWIPE_NAME,'date':'2026-12-16','notes':SWIPE_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION):
+    elif releases[0]['version'] not in (SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (('Ui.kt','06714494d9628d6c281c7385e96ba5078511692e', fullscreen_ui), ('PlayerUi.kt','c082efef5a2f929e951446358fba6970931a9dc6', fullscreen_player)):
         rel=BASE/name
@@ -1583,7 +1785,7 @@ def main():
     if releases[0]['version'] == SWIPE_VERSION:
         releases.insert(0,{'version':FULLCOVER_VERSION,'name':FULLCOVER_NAME,'date':'2026-12-16','notes':FULLCOVER_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION):
+    elif releases[0]['version'] not in (FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'PlayerUi.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -1597,7 +1799,7 @@ def main():
     if releases[0]['version'] == FULLCOVER_VERSION:
         releases.insert(0,{'version':SHAPE_VERSION,'name':SHAPE_NAME,'date':'2026-12-16','notes':SHAPE_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION):
+    elif releases[0]['version'] not in (SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (('PlayerUi.kt','b7f823f1b3bc775c351806e9d6e4d7f4839ecb9f', themed_player), ('NextActivity.kt','b9fe0627d141084788a9fefac4a3b8917eb10330', themed_navigation)):
         rel=BASE/name
@@ -1612,7 +1814,7 @@ def main():
     if releases[0]['version'] == SHAPE_VERSION:
         releases.insert(0,{'version':THEME_VERSION,'name':THEME_NAME,'date':'2026-12-16','notes':THEME_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION):
+    elif releases[0]['version'] not in (THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     # The settings hub is an original repository source file. Verify its Git blob before patching.
     for name, expected, transform in (
@@ -1631,7 +1833,7 @@ def main():
     if releases[0]['version'] == THEME_VERSION:
         releases.insert(0,{'version':ECOSYSTEM_VERSION,'name':ECOSYSTEM_NAME,'date':'2026-12-16','notes':ECOSYSTEM_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION):
+    elif releases[0]['version'] not in (ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'SettingsHub.kt'
     data=outputs[rel] if rel in outputs else (root/rel).read_bytes()
@@ -1644,7 +1846,7 @@ def main():
     if releases[0]['version'] == ECOSYSTEM_VERSION:
         releases.insert(0,{'version':DISCORD_VERSION,'name':DISCORD_NAME,'date':'2026-12-16','notes':DISCORD_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (DISCORD_VERSION, NAV_VERSION):
+    elif releases[0]['version'] not in (DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (
         ('Ui.kt', 'd19b2456b0b97b8bd1d34dd0c37f78b5f320c5b8', navigation_ui),
@@ -1663,7 +1865,27 @@ def main():
     if releases[0]['version'] == DISCORD_VERSION:
         releases.insert(0,{'version':NAV_VERSION,'name':NAV_NAME,'date':'2026-12-16','notes':NAV_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] != NAV_VERSION:
+    elif releases[0]['version'] not in (NAV_VERSION, PLAYBACK_VERSION):
+        raise ValueError('Unexpected release version; refusing to downgrade.')
+    for name, expected, transform in (
+        ('NextActivity.kt', '27a0083fcf42126ab0858d6f98a861bf93485146', responsive_activity),
+        ('Library.kt', '2f55da68e646580010dd68f38e9c7fd2a611efcb', responsive_library),
+        ('PlayerUi.kt', 'af58fcb882b54749fb5ffef4fa0d7ce14ad7fcd9', responsive_player),
+        ('Prefs.kt', 'e5c4760a537371ade09fd399ebfb9393fa01bc10', responsive_prefs),
+    ):
+        rel=BASE/name
+        if rel not in allfiles: allfiles.append(rel)
+        data=outputs[rel] if rel in outputs else (root/rel).read_bytes()
+        source=data.decode('utf-8')
+        if PLAYBACK_MARK.strip() in source: continue
+        if blob(data) != expected and not a.allow_changed_base:
+            raise ValueError(f'{rel} changed since the audited 2.30.2 source; refusing to overwrite newer code.')
+        result=transform(source)
+        outputs[rel]=once(result,'package com.auraos.music.next',PLAYBACK_MARK+'package com.auraos.music.next').encode('utf-8')
+    if releases[0]['version'] == NAV_VERSION:
+        releases.insert(0,{'version':PLAYBACK_VERSION,'name':PLAYBACK_NAME,'date':'2026-12-16','notes':PLAYBACK_NOTES})
+        outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
+    elif releases[0]['version'] != PLAYBACK_VERSION:
         raise ValueError('Unexpected release version; refusing to downgrade.')
     print(f'Validated {len(allfiles)} source/release paths; {len(outputs)} need integration.')
     if a.check: return
@@ -1675,7 +1897,7 @@ def main():
         with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
             for rel in allfiles: z.write(root/rel,rel.as_posix())
         print(f'Full drop-in replacement files: {dest}')
-    print(f'Strata Music {NAV_VERSION} — {NAV_NAME} ready for the Android build.')
+    print(f'Strata Music {PLAYBACK_VERSION} — {PLAYBACK_NAME} ready for the Android build.')
 if __name__=='__main__':
     try: main()
     except Exception as e: print(f'COHESIVE UPDATE STOPPED: {e}',file=sys.stderr);sys.exit(1)
