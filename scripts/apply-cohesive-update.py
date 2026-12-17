@@ -915,6 +915,168 @@ fun CoverBack(s: Song, shape: Shape = RoundedCornerShape(18.dp)) {
 '''
 
 
+
+THEME_VERSION = '2.29.9'
+THEME_NAME = 'The Cohesive Update'
+THEME_MARK = '// COHESIVE-2.29.9: shape-matched play controls and horizontal settings navigation\n'
+THEME_NOTES = [
+    'The fullscreen play/pause control now uses the same expressive shape family as the current song\'s cover, so the player button matches the art instead of falling back to a generic shape.',
+    'The mini-player media bar now uses the same shape-aware play button, keeping the dock and fullscreen player visually connected to the current song theme.',
+    'Song-themed controls now resolve through one shared shape path, reducing missing or mismatched expressive shapes across the player experience.',
+    'Settings and its subpages now follow a left-to-right swipe back to the screen underneath. Short drags settle back in place; vertical scrolling and existing sheet gestures stay unchanged.'
+]
+
+
+def themed_player(s):
+    s=once(s, 'private fun NpControls(playSize: Dp, modifier: Modifier) {', 'private fun NpControls(song: Song, playSize: Dp, modifier: Modifier) {')
+    s=s.replace('NpControls((76 * cs).dp, Modifier.fillMaxWidth().padding(top = (8 * sp).dp).height((84 * cs).dp))', 'NpControls(s, (76 * cs).dp, Modifier.fillMaxWidth().padding(top = (8 * sp).dp).height((84 * cs).dp))')
+    s=s.replace('NpControls(64.dp, Modifier.fillMaxWidth().padding(top = 4.dp).height(72.dp))', 'NpControls(s, 64.dp, Modifier.fillMaxWidth().padding(top = 4.dp).height(72.dp))')
+    s=s.replace('NpControls(60.dp, Modifier.fillMaxWidth().height(68.dp))', 'NpControls(s, 60.dp, Modifier.fillMaxWidth().height(68.dp))')
+    s=once(s, '''private fun NpControls(song: Song, playSize: Dp, modifier: Modifier) {
+    val ctx = LocalContext.current
+    val a = accent
+    val playing = rememberPlayerPlaying()
+''', '''private fun NpControls(song: Song, playSize: Dp, modifier: Modifier) {
+    val ctx = LocalContext.current
+    val a = accent
+    val playing = rememberPlayerPlaying()
+    val albumShape = SongThemeShape(song)
+''')
+    s=once(s, '''        // like the desktop: a soft square while paused that blooms into a slowly turning cookie while it plays
+        val morph by rememberMorph(playing); val spin by rememberSpin(playing && LocalPlayerPageActive.current)
+        val shp = MorphShape(morph.coerceIn(0f, 1.2f))
+''', '''        val spin by rememberSpin(playing && LocalPlayerPageActive.current)
+        val shp = albumShape
+''')
+    s=once(s, '            Box(Modifier.matchParentSize().clip(CircleShape).clickable(ppSrc, null) { Hap.press(); NativePlayer.toggle() }, contentAlignment = Alignment.Center) {', '            Box(Modifier.matchParentSize().clip(shp).clickable(ppSrc, null) { Hap.press(); NativePlayer.toggle() }, contentAlignment = Alignment.Center) {')
+    helper_marker='@Composable\nfun MiniRow(s: Song, st: NativePlayer.St, swipe: Boolean = true) {'
+    helper_code='''@Composable
+private fun SongThemeShape(song: Song): Shape {
+    val coverShape = Cfg.coverShape.use()
+    val coverRadius = Cfg.coverRadius.use()
+    val artMode = Cfg.artShape.use()
+    return remember(song.id, song.cover, song.album, song.title, coverShape, coverRadius, artMode) {
+        run {
+            val configured: Shape = when (coverShape) {
+                1 -> CircleShape
+                2 -> RoundedCornerShape(2.dp)
+                3 -> playfulShape(song.cover.ifEmpty { song.album.ifEmpty { song.title } })
+                else -> RoundedCornerShape(coverRadius.dp)
+            }
+            if (artMode == 3 && configured !is MorphShape) playfulShape(song.cover.ifEmpty { song.album }) else configured
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayButton(song: Song, playing: Boolean, onClick: () -> Unit) {
+    val a = accent
+    val shape = SongThemeShape(song)
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val pps by animateFloatAsState(if (pressed) 0.9f else 1f, Motion.spatialFast(), label = "mini_pp")
+    Box(Modifier.size(42.dp).scale(pps), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.matchParentSize().clip(shape)
+                .background(mix(a, 0.86f, C.surface3))
+                .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
+                .clickable(src, null) { Hap.press(); onClick() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(if (playing) Ic.Pause else Ic.Play, size = 20.dp, tint = C.onAccent)
+        }
+    }
+}
+
+'''
+    if helper_code not in s:
+        s=once(s, helper_marker, helper_code + helper_marker)
+    s=once(s, '        IB(if (st.playing) Ic.Pause else Ic.Play) { Hap.press(); NativePlayer.toggle() }', '        MiniPlayButton(s, st.playing) { NativePlayer.toggle() }')
+    return s
+
+
+
+def themed_navigation(s):
+    s=once(s,'import androidx.compose.foundation.gestures.animateScrollBy\n','import androidx.compose.foundation.gestures.animateScrollBy\nimport androidx.compose.foundation.gestures.detectHorizontalDragGestures\nimport androidx.compose.animation.core.animate\nimport androidx.compose.ui.input.pointer.pointerInput\nimport androidx.compose.ui.input.pointer.util.VelocityTracker\n')
+    s=once(s,'/** the bottom layer: the living background, the four tabs and the pages opened over them (what the glass looks through) */', '''/** The foreground header and the background page share the same swipe translation. */
+private object SettingsSwipe {
+    var owner by mutableStateOf<Pair<Int, Page>?>(null)
+    var x by mutableFloatStateOf(0f)
+    fun clear(key: Pair<Int, Page>) { if (owner == key) { owner = null; x = 0f } }
+}
+
+/** the bottom layer: the living background, the four tabs and the pages opened over them (what the glass looks through) */''')
+    s=once(s,'''                AnimatedVisibility(shown && !out, enter = slideInHorizontally(Motion.enter(320)) { it / 3 } + fadeIn(Motion.enter(200)), exit = slideOutHorizontally(Motion.exit(200)) { it / 3 } + fadeOut(Motion.exit(160))) {
+                    Box(Modifier.fillMaxSize().background(C.bg)) { if (leavesOn && i == Nav.stack.lastIndex) FallingLeaves(); CompositionLocalProvider(LocalPageIndex provides i) {''', '''                val settings = p is Page.Settings || p is Page.SettingsSection
+                val active = settings && !out && i == Nav.stack.lastIndex && Dialogs.cur.value == null && !NpState.open.value
+                val owner = i to p
+                var dragX by remember { mutableFloatStateOf(0f) }
+                val gestureScope = rememberCoroutineScope()
+                var settling by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+                val density = LocalDensity.current
+                DisposableEffect(owner) { onDispose { settling?.cancel(); SettingsSwipe.clear(owner) } }
+                fun moveTo(x: Float) {
+                    dragX = x
+                    SettingsSwipe.owner = owner
+                    SettingsSwipe.x = x
+                }
+                // No vertical interception: scrollable settings and their horizontal child
+                // controls get the normal Compose gesture priority before this parent.
+                val gesture = if (active) Modifier.pointerInput(owner, density) {
+                    val velocity = VelocityTracker()
+                    var width = 1f
+                    val minSwipe = with(density) { 24.dp.toPx() }
+                    val fastSwipe = with(density) { 900.dp.toPx() }
+                    fun settle(commit: Boolean) {
+                        settling?.cancel()
+                        settling = gestureScope.launch {
+                            val target = if (commit) width else 0f
+                            animate(dragX, target, animationSpec = Motion.move(if (commit) 210 else 250)) { value, _ -> moveTo(value.coerceIn(0f, width)) }
+                            if (commit && Nav.stack.lastIndex == i && Nav.stack.lastOrNull() == p) {
+                                Hap.soft(); Nav.back()
+                            } else dragX = 0f
+                            SettingsSwipe.clear(owner)
+                        }
+                    }
+                    detectHorizontalDragGestures(
+                        onDragStart = { point ->
+                            settling?.cancel(); width = size.width.toFloat().coerceAtLeast(1f)
+                            velocity.resetTracking(); moveTo(dragX.coerceIn(0f, width))
+                        },
+                        onDragEnd = {
+                            val vx = velocity.calculateVelocity().x
+                            settle(dragX >= width * 0.28f || (dragX >= minSwipe && vx > fastSwipe))
+                        },
+                        onDragCancel = { settle(false) }
+                    ) { change, dx ->
+                        change.consume()
+                        velocity.addPosition(change.uptimeMillis, change.position)
+                        moveTo((dragX + dx).coerceIn(0f, width))
+                    }
+                } else Modifier
+                AnimatedVisibility(shown && !out, enter = slideInHorizontally(Motion.enter(320)) { it / 3 } + fadeIn(Motion.enter(200)), exit = slideOutHorizontally(Motion.exit(200)) { it / 3 } + fadeOut(Motion.exit(160))) {
+                    Box(Modifier.fillMaxSize().then(gesture)) {
+                    Box(Modifier.fillMaxSize().graphicsLayer { translationX = dragX }.background(C.bg)) { if (leavesOn && i == Nav.stack.lastIndex) FallingLeaves(); CompositionLocalProvider(LocalPageIndex provides i) {''')
+    s=once(s,'''                            is Page.SettingsSection -> SettingsSectionPage(p.id)
+                        }
+                    } }
+                }
+            }
+        }''','''                            is Page.SettingsSection -> SettingsSectionPage(p.id)
+                        }
+                    } }
+                    }
+                }
+            }
+        }''')
+    s=once(s,'''            PageHeads.specs[top]?.let { h -> key(top, Nav.stack.last()) { HeadBar(h.title, h.scrolled, true, h.actions) } }''','''            PageHeads.specs[top]?.let { h -> key(top, Nav.stack.last()) {
+                val pageKey = top to Nav.stack.last()
+                Box(Modifier.fillMaxWidth().graphicsLayer {
+                    translationX = if (SettingsSwipe.owner == pageKey) SettingsSwipe.x else 0f
+                }) { HeadBar(h.title, h.scrolled, true, h.actions) }
+            } }''')
+    return s
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=pathlib.Path,default=ROOT);p.add_argument('--check',action='store_true');p.add_argument('--artifact',type=pathlib.Path);p.add_argument('--allow-changed-base',action='store_true',help='Advanced: only if you have manually reviewed the source changes; exact anchors are still required.')
     a=p.parse_args(); root=a.root.resolve(); outputs={}; allfiles=[]
@@ -932,7 +1094,7 @@ def main():
         if not (root/rel).is_file(): raise ValueError(f'Missing new source file: {rel}')
         allfiles.append(rel)
     rel_data=json.loads((root/RELEASE).read_text(encoding='utf-8')); releases=rel_data['releases'];allfiles.append(RELEASE)
-    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION,MARKER_VERSION,SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION):
+    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION,MARKER_VERSION,SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION):
         if releases[0]['version']!='2.28.0': raise ValueError(f"Expected 2.28.0; found {releases[0]['version']}. Refusing to overwrite release history.")
         releases.insert(0,{'version':VERSION,'name':NAME,'date':'2026-12-15','notes':NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
@@ -948,7 +1110,7 @@ def main():
     if releases[0]['version'] == VERSION:
         releases.insert(0,{'version':FIX_VERSION,'name':FIX_NAME,'date':'2026-12-15','notes':FIX_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION):
+    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in PERF_FUNCS.items():
         rel=BASE/name
@@ -961,7 +1123,7 @@ def main():
     if releases[0]['version'] == FIX_VERSION:
         releases.insert(0,{'version':PERF_VERSION,'name':PERF_NAME,'date':'2026-12-15','notes':PERF_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION):
+    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in LYRIC_FUNCS.items():
         rel=BASE/name
@@ -976,7 +1138,7 @@ def main():
     if releases[0]['version'] == PERF_VERSION:
         releases.insert(0,{'version':LYRIC_VERSION,'name':LYRIC_NAME,'date':'2026-12-15','notes':LYRIC_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION):
+    elif releases[0]['version'] not in (LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'LyricsCarousel.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -990,7 +1152,7 @@ def main():
     if releases[0]['version'] == LYRIC_VERSION:
         releases.insert(0,{'version':MARKER_VERSION,'name':MARKER_NAME,'date':'2026-12-15','notes':MARKER_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION):
+    elif releases[0]['version'] not in (MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in SMOOTH_FUNCS.items():
         rel=BASE/name
@@ -1005,7 +1167,7 @@ def main():
     if releases[0]['version'] == MARKER_VERSION:
         releases.insert(0,{'version':SMOOTH_VERSION,'name':SMOOTH_NAME,'date':'2026-12-16','notes':SMOOTH_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION):
+    elif releases[0]['version'] not in (SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'PlayerUi.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -1019,7 +1181,7 @@ def main():
     if releases[0]['version'] == SMOOTH_VERSION:
         releases.insert(0,{'version':SWIPE_VERSION,'name':SWIPE_NAME,'date':'2026-12-16','notes':SWIPE_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION):
+    elif releases[0]['version'] not in (SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (('Ui.kt','06714494d9628d6c281c7385e96ba5078511692e', fullscreen_ui), ('PlayerUi.kt','c082efef5a2f929e951446358fba6970931a9dc6', fullscreen_player)):
         rel=BASE/name
@@ -1034,7 +1196,7 @@ def main():
     if releases[0]['version'] == SWIPE_VERSION:
         releases.insert(0,{'version':FULLCOVER_VERSION,'name':FULLCOVER_NAME,'date':'2026-12-16','notes':FULLCOVER_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (FULLCOVER_VERSION, SHAPE_VERSION):
+    elif releases[0]['version'] not in (FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'PlayerUi.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -1048,7 +1210,22 @@ def main():
     if releases[0]['version'] == FULLCOVER_VERSION:
         releases.insert(0,{'version':SHAPE_VERSION,'name':SHAPE_NAME,'date':'2026-12-16','notes':SHAPE_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] != SHAPE_VERSION:
+    elif releases[0]['version'] not in (SHAPE_VERSION, THEME_VERSION):
+        raise ValueError('Unexpected release version; refusing to downgrade.')
+    for name, expected, transform in (('PlayerUi.kt','b7f823f1b3bc775c351806e9d6e4d7f4839ecb9f', themed_player), ('NextActivity.kt','b9fe0627d141084788a9fefac4a3b8917eb10330', themed_navigation)):
+        rel=BASE/name
+        if rel not in allfiles: allfiles.append(rel)
+        data=outputs[rel] if rel in outputs else (root/rel).read_bytes()
+        source=data.decode('utf-8')
+        if THEME_MARK.strip() in source: continue
+        if blob(data) != expected and not a.allow_changed_base:
+            raise ValueError(f'{rel} changed since the verified 2.29.8 build; refusing to overwrite newer code.')
+        result=transform(source)
+        outputs[rel]=once(result,'package com.auraos.music.next',THEME_MARK+'package com.auraos.music.next').encode('utf-8')
+    if releases[0]['version'] == SHAPE_VERSION:
+        releases.insert(0,{'version':THEME_VERSION,'name':THEME_NAME,'date':'2026-12-16','notes':THEME_NOTES})
+        outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
+    elif releases[0]['version'] != THEME_VERSION:
         raise ValueError('Unexpected release version; refusing to downgrade.')
     print(f'Validated {len(allfiles)} source/release paths; {len(outputs)} need integration.')
     if a.check: return
@@ -1060,7 +1237,7 @@ def main():
         with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
             for rel in allfiles: z.write(root/rel,rel.as_posix())
         print(f'Full drop-in replacement files: {dest}')
-    print(f'Strata Music {SHAPE_VERSION} — {SHAPE_NAME} ready for the Android build.')
+    print(f'Strata Music {THEME_VERSION} — {THEME_NAME} ready for the Android build.')
 if __name__=='__main__':
     try: main()
     except Exception as e: print(f'COHESIVE UPDATE STOPPED: {e}',file=sys.stderr);sys.exit(1)
