@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply Strata Music 2.29.0 and 2.29.1 to the verified native-next snapshot.
+"""Apply Strata Music updates through 2.30.0 to the verified native-next snapshot.
 
 No dependencies. Validates all inputs before writing; leaves unrelated files and old releases alone.
 Run from any directory; root defaults to the repository containing this script.
@@ -1077,6 +1077,242 @@ private object SettingsSwipe {
             } }''')
     return s
 
+ECOSYSTEM_VERSION = '2.30.0'
+ECOSYSTEM_NAME = 'The Settings Ecosystem Update'
+ECOSYSTEM_MARK = '// ECOSYSTEM-2.30.0: grouped settings and semantic design system\n'
+ECOSYSTEM_NOTES = [
+    'A redesigned Settings hub groups Library & Media, Player & Playback, and Interface & System. Each section has its own focused page, concise introduction and consistent navigation.',
+    'Semantic Material Expressive icon badges, compact grouped containers, subtle dividers, and a unified theme-aware dark palette replace the scattered individual cards.',
+    'Consistent switches, segmented choices, inline sliders and value labels across the settings ecosystem. Existing controls retain their original preference bindings.',
+    'Search is available from Settings and every settings section, including additional entries for downloads, exports, motion, player styling and lyrics. Results open the relevant section or tool.',
+    'Downloads has one dedicated home for queue, speed and library storage tools. Player preview uses the same shape for the cover and play button, matching the current player design.',
+    'Settings uses a static background to reduce unnecessary rendering. All previous Cohesive Update features and left-to-right settings navigation are retained.'
+]
+
+# Keep the original preference bindings and all feature-specific blocks. Only shared
+# presentation, the hub, search, and redundant navigation are changed.
+def ecosystem_hub(s):
+    s=once(s, 'import androidx.compose.foundation.shape.CircleShape\n', 'import androidx.compose.foundation.shape.CircleShape\nimport androidx.compose.foundation.shape.GenericShape\n')
+    # Semantic badge silhouettes. Stable instances; no per-frame path animation.
+    s=once(s, '// ------------------------------------------------------------------ small building blocks\n', '''// ------------------------------------------------------------------ small building blocks
+
+/** Rounded polygon in normalized coordinates; supports concave silhouettes such as a folder tab. */
+private fun settingsPolygon(vararg vertices: Pair<Float, Float>): Shape = GenericShape { size, _ ->
+    val n = vertices.size
+    for (i in 0 until n) {
+        val p = vertices[i]; val prev = vertices[(i + n - 1) % n]; val next = vertices[(i + 1) % n]
+        val ax = (p.first * 0.83f + prev.first * 0.17f) * size.width
+        val ay = (p.second * 0.83f + prev.second * 0.17f) * size.height
+        val bx = (p.first * 0.83f + next.first * 0.17f) * size.width
+        val by = (p.second * 0.83f + next.second * 0.17f) * size.height
+        if (i == 0) moveTo(ax, ay) else lineTo(ax, ay)
+        quadraticBezierTo(p.first * size.width, p.second * size.height, bx, by)
+    }
+    close()
+}
+private val SettingsFolder = settingsPolygon(0.04f to 0.18f, 0.42f to 0.18f, 0.54f to 0.30f, 0.96f to 0.30f, 0.96f to 0.88f, 0.04f to 0.88f)
+private val SettingsShield = settingsPolygon(0.07f to 0.08f, 0.93f to 0.08f, 0.93f to 0.63f, 0.50f to 0.99f, 0.07f to 0.63f)
+private val SettingsTriangle = settingsPolygon(0.08f to 0.06f, 0.98f to 0.50f, 0.08f to 0.94f)
+private val SettingsHex = settingsPolygon(0.50f to 0.02f, 0.95f to 0.26f, 0.95f to 0.74f, 0.50f to 0.98f, 0.05f to 0.74f, 0.05f to 0.26f)
+private val SettingsWave = MorphShape(1f, 7, 0.15f)
+private val SettingsPalette = MorphShape(1f, 4, 0.12f)
+private val SettingsPill = RoundedCornerShape(50)
+private val SettingsSoft = RoundedCornerShape(12.dp)
+private fun settingsBadgeShape(sg: SG): Shape = when (sg) {
+    SG.Folder, SG.Library, SG.Scan -> SettingsFolder
+    SG.Download, SG.Upload, SG.Update -> SettingsShield
+    SG.Layout, SG.Buttons -> SettingsTriangle
+    SG.Viz, SG.Lyrics, SG.Pulse, SG.Motion -> SettingsWave
+    SG.Look, SG.Colour, SG.Shapes, SG.Customize -> SettingsPalette
+    SG.Playback, SG.Music -> SettingsPill
+    SG.Sphere -> SettingsHex
+    SG.Info, SG.Account, SG.Language -> CircleShape
+    else -> SettingsSoft
+}
+@Composable
+internal fun SettingsBadge(sg: SG, modifier: Modifier = Modifier) {
+    val shape = settingsBadgeShape(sg)
+    // Keep the glyph upright and centered even when the silhouette is asymmetric.
+    Box(modifier.size(36.dp).clip(shape).background(mix(accent, 0.17f, C.surface3)), contentAlignment = Alignment.Center) {
+        Box(Modifier.offset(x = if (sg == SG.Layout || sg == SG.Buttons) (-2).dp else 0.dp), contentAlignment = Alignment.Center) {
+            SIcon(sg, 18.dp, accent)
+        }
+    }
+}
+''')
+    s=once(s, 'Row(modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(C.surface2).padding(4.dp)) {', 'Row(modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(C.surface3.copy(alpha = 0.65f)).padding(4.dp)) {')
+    s=once(s, 'Box(Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(18.dp)).background(if (on) mix(a, 0.30f, C.surface3) else Color.Transparent)', 'Box(Modifier.weight(1f).heightIn(min = 40.dp).clip(RoundedCornerShape(18.dp)).background(if (on) mix(a, 0.27f, C.surface3) else Color.Transparent)')
+    s=once(s, 'T(o, 14.sp, if (on) W700 else W550, if (on) C.text else C.sub)', 'T(o, 13.sp, if (on) W700 else W550, if (on) C.text else C.sub, lines = 2, align = TextAlign.Center)')
+    s=once(s, '@Composable internal fun Div() = Box(Modifier.padding(start = 74.dp, end = 16.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.05f)))', '@Composable internal fun Div() = Box(Modifier.padding(start = 62.dp, end = 14.dp).fillMaxWidth().height(1.dp).background(C.line))')
+    s=once(s, 'Row(Modifier.fillMaxWidth().heightIn(min = 62.dp).then(if (onClick != null) Modifier.clickable { Hap.tap(); onClick() } else Modifier).padding(horizontal = 16.dp, vertical = 11.dp),\n        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {\n        SIconTile(sg, 44.dp, 24.dp)', 'Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).then(if (onClick != null) Modifier.clickable { Hap.tap(); onClick() } else Modifier).padding(horizontal = 14.dp, vertical = 9.dp),\n        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {\n        SettingsBadge(sg)')
+    s=once(s, 'Column(Modifier.weight(1f)) { T(title, 15.5.sp, W650); if (sub.isNotEmpty()) T(sub, 13.sp, color = C.sub, lines = 3) }', 'Column(Modifier.weight(1f)) { T(title, 15.sp, W650, lines = 2); if (sub.isNotEmpty()) T(sub, 12.sp, color = C.sub, lines = 5, modifier = Modifier.padding(top = 2.dp)) }')
+    s=once(s, 'if (value != null) T(value, 15.sp, W600, C.sub)', 'if (value != null) T(value, 13.sp, W600, C.sub, modifier = Modifier.widthIn(max = 100.dp), lines = 2, align = TextAlign.End)')
+    s=once(s, 'private fun open(id: String) = Nav.open(Page.SettingsSection(id))', 'private fun open(id: String) { if (Nav.stack.lastOrNull() != Page.SettingsSection(id)) Nav.open(Page.SettingsSection(id)) }')
+    s=once(s, 'Found(SG.Download, "Concurrent downloads", "Library & Tabs", "download songs at once workers speed") { open("library") },', 'Found(SG.Download, "Concurrent downloads", "Downloads", "download songs at once workers speed") { open("downloads") },\n    Found(SG.Folder, "Offline storage and library tools", "Downloads", "storage compression missing covers genres clean up saved files") { Dialogs.sheet { LibrarySheet() } },\n    Found(SG.Upload, "Exports", "Library & Tabs", "export share audio zip music packs lyrics metadata progress stop") { Dialogs.sheet { ExportStatusSheet() } },\n    Found(SG.Playback, "Rewind or skip back", "Playback", "previous headphones restart rewind seconds") { open("playback") },\n    Found(SG.Buttons, "Media bar controls", "Appearance", "mini player progress next artist cover shape") { open("buttons") },\n    Found(SG.Layout, "Fullscreen mode", "Appearance", "status bar navigation bar immersive") { open("appearance") },\n    Found(SG.Lyrics, "Speech model and lyric timing", "Visualizer & Lyrics", "word sync speech alignment bluetooth delay timing position") { open("vizlyrics") },\n    Found(SG.Feel, "Scroll timer and haptics", "Touch", "vibration tucked sideways media bar timer") { open("touch") },\n    Found(SG.Update, "Update notifications and release history", "About", "notification what is new version changelog") { open("about") },')
+    s=between(s, '@Composable\nfun SettingsPage() {', '// ------------------------------------------------------------------ section pages', '''@Composable
+private fun SettingsIntro(text: String) {
+    T(text, 13.sp, color = C.sub, lines = 3, modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 2.dp, bottom = 10.dp))
+}
+
+@Composable
+private fun SettingsSearch(q: String, set: (String) -> Unit, onResult: () -> Unit) {
+    SearchBox(q, set, "Search settings", modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+    val index = remember { searchIndex() }
+    val found = remember(q, index) {
+        val words = q.trim().lowercase().split(Regex("\\\\s+")).filter { it.isNotEmpty() }
+        if (words.isEmpty()) emptyList() else index.filter { f ->
+            val hay = "${f.title} ${f.where} ${f.keys}".lowercase()
+            words.all { it in hay }
+        }
+    }
+    if (q.isBlank()) SettingsIntro("Search across all settings, not just this page.")
+    else if (found.isEmpty()) SettingsIntro("Nothing matches “$q”")
+    else Group("Search results") {
+        found.forEachIndexed { i, f ->
+            if (i > 0) Div()
+            SRow(f.sg, f.title, f.where, chevron = true, onClick = { onResult(); f.go() })
+        }
+    }
+}
+
+@Composable
+fun SettingsPage() {
+    val ls = rememberLazyListState()
+    var searching by remember { mutableStateOf(false) }
+    var q by remember { mutableStateOf("") }
+    val a = accent
+    LaunchedEffect(searching) { if (searching) ls.scrollToItem(0) }
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 22.dp
+    Box(Modifier.fillMaxSize().background(C.bg)) {
+        LazyColumn(state = ls, contentPadding = PaddingValues(top = topPad(), bottom = bottom)) {
+            item { SettingsIntro("Customize your experience.") }
+            if (searching) item { SettingsSearch(q, { q = it }) { searching = false; q = "" } }
+            else {
+                item {
+                    Group("Library & Media") {
+                        SRow(SG.Folder, "Library & Tabs", "Manage your music and library tabs", chevron = true, onClick = { open("library") }); Div()
+                        SRow(SG.Download, "Downloads", "Queue, speed and storage", chevron = true, onClick = { open("downloads") })
+                    }
+                }
+                item {
+                    Group("Player & Playback") {
+                        SRow(SG.Layout, "Player Layout & Look", "Customize the player experience", chevron = true, onClick = { open("player") }); Div()
+                        SRow(SG.Viz, "Visualizer & Lyrics", "Configure visualizer and lyrics", chevron = true, onClick = { open("vizlyrics") }); Div()
+                        SRow(SG.Playback, "Playback", "Crossfade and equalizer", chevron = true, onClick = { open("playback") })
+                    }
+                }
+                item {
+                    Group("Interface & System") {
+                        SRow(SG.Look, "Appearance", "Buttons, colors, shapes and motion", chevron = true, onClick = { open("appearance") }); Div()
+                        SRow(SG.Sphere, "Strata Sphere", "Play and sync with your computer", chevron = true, onClick = { open("sphere") }); Div()
+                        SRow(SG.Info, "About", "Updates, accounts and diagnostics", chevron = true, onClick = { open("about") })
+                    }
+                }
+            }
+        }
+        Head("Settings", ls.scrolled, back = true) { IB(if (searching) Ic.Close else Ic.Search, tint = if (searching) a else C.text) { searching = !searching; q = "" } }
+    }
+}
+
+''')
+    s=between(s, '@Composable\nfun SettingsSectionPage(id: String) {', 'private fun libraryBlocks():', '''@Composable
+fun SettingsSectionPage(id: String) {
+    val ls = rememberLazyListState()
+    var searching by remember(id) { mutableStateOf(false) }
+    var q by remember(id) { mutableStateOf("") }
+    val title = when (id) {
+        "library" -> "Library & Tabs"; "player" -> "Player Layout"; "vizlyrics" -> "Visualizer & Lyrics"; "appearance" -> "Appearance"; "buttons" -> "Buttons"
+        "colors" -> "Colors"; "shapes" -> "Shapes"; "motion" -> "Motion"; "touch" -> "Touch"; "playback" -> "Playback"; "downloads" -> "Downloads"; "sphere" -> "Strata Sphere"; else -> "About"
+    }
+    val subtitle = when (id) {
+        "library" -> "Manage your library and tab views."
+        "downloads" -> "Manage offline music, download queues and speed."
+        "player" -> "Configure the player, artwork and controls."
+        "vizlyrics" -> "Adjust the visualizer and lyric experience."
+        "appearance" -> "Choose the look, feel and language of Strata."
+        "buttons" -> "Customize the controls in the player and media bar."
+        "colors" -> "Choose an accent or follow the current album cover."
+        "shapes" -> "Customize artwork and corner shapes."
+        "motion" -> "Adjust animations, effects and battery behavior."
+        "touch" -> "Customize gestures, haptics and media bar behavior."
+        "playback" -> "Fine-tune the audio engine and playback controls."
+        "sphere" -> "Connect, control and sync with your computer."
+        else -> "Version, updates, accounts and diagnostics."
+    }
+    val blocks: List<@Composable () -> Unit> = remember(id) { when (id) {
+        "library" -> libraryBlocks(); "player" -> playerBlocks(); "vizlyrics" -> vizLyricsBlocks(); "appearance" -> appearanceBlocks(); "buttons" -> buttonsBlocks()
+        "colors" -> colorBlocks(); "shapes" -> shapeBlocks(); "motion" -> motionBlocks(); "touch" -> touchBlocks(); "playback" -> playbackBlocks()
+        "downloads" -> downloadBlocks() + listOf<@Composable () -> Unit>({
+            Group("Storage") { SRow(SG.Folder, "Offline storage", "Downloaded music, covers, compression and exports", chevron = true, onClick = { Dialogs.sheet { LibrarySheet() } }) }
+        })
+        "sphere" -> sphereBlocks(); else -> aboutBlocks()
+    } }
+    val a = accent
+    LaunchedEffect(searching) { if (searching) ls.scrollToItem(0) }
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 22.dp
+    Box(Modifier.fillMaxSize().background(C.bg)) {
+        LazyColumn(state = ls, contentPadding = PaddingValues(top = topPad(), bottom = bottom)) {
+            item { SettingsIntro(subtitle) }
+            if (searching) item { SettingsSearch(q, { q = it }) { searching = false; q = "" } }
+            else items(blocks.size) { blocks[it]() }
+        }
+        Head(title, ls.scrolled, back = true) { IB(if (searching) Ic.Close else Ic.Search, tint = if (searching) a else C.text) { searching = !searching; q = "" } }
+    }
+}
+
+''')
+    s=once(s, '        Group("Tabs") {', '        Group("Tab visibility & order") {')
+    s=once(s, '            val st by Cfg.startTab.v.collectAsState()\n            SChoice("Open on"', '        }\n        Group("Startup & behavior") {\n            val st by Cfg.startTab.v.collectAsState()\n            SChoice("Open on"')
+    s=once(s, '    { Group("Downloads") { SPick(SG.Download, "Concurrent Downloads", (1..8).map { "$it" }, Cfg.dlWorkers.use() - 1, sub = "How many songs to download at once") { Cfg.dlWorkers.set(it + 1) } } }', '    { Group("Downloads") { SRow(SG.Download, "Download settings", "Manage queues, speed and storage", chevron = true, onClick = { open("downloads") }) } }')
+    s=once(s, '        Group("Downloads") {\n            SPick(SG.Download, "Concurrent Downloads", (1..8).map { "$it" }, Cfg.dlWorkers.use() - 1, sub = "How many songs to download at once") { Cfg.dlWorkers.set(it + 1) }\n            Div()\n            SSwitch(SG.Pulse, "Discord Rich Presence"', '        Group("Discord") {\n            SSwitch(SG.Pulse, "Discord Rich Presence"')
+    # Preview the current cover-matched player control, not the obsolete independent button shape.
+    s=once(s, 'val ps = Cfg.playStyle.use(); val shape = Cfg.btnShape.use()', 'val ps = Cfg.playStyle.use()')
+    s=once(s, '    val cShape = Cfg.coverShape.use(); val th = Cfg.seekThick.use()\n', '''    val cShape = Cfg.coverShape.use(); val th = Cfg.seekThick.use()
+    val artMode = Cfg.artShape.use(); val coverRadius = Cfg.coverRadius.use()
+    val previewShape = remember(cShape, artMode, coverRadius) {
+        if (artMode == 3 || cShape == 3) playfulShape("preview")
+        else when (cShape) { 1 -> CircleShape; 2 -> RoundedCornerShape(2.dp); else -> RoundedCornerShape((coverRadius * 0.45f).dp) }
+    }
+''')
+    s=once(s, '.clip(when (cShape) { 1 -> CircleShape; 2 -> androidx.compose.ui.graphics.RectangleShape; 3 -> playfulShape("preview"); else -> RoundedCornerShape((Cfg.coverRadius.use() * 0.45f).dp) })', '.clip(previewShape)')
+    s=once(s, 'val bg = if (ps == 1) a else if (ps == 2) Color.Transparent else Color.White', 'val bg = if (ps == 2) Color.Transparent else a')
+    s=once(s, 'Box(Modifier.size(sz).clip(btnShapeOf(shape, sz)).background(bg).then(if (ps == 2) Modifier.border(2.dp, Color.White, btnShapeOf(shape, sz)) else Modifier)', 'Box(Modifier.size(sz).clip(previewShape).background(bg).then(if (ps == 2) Modifier.border(2.dp, Color.White, previewShape) else Modifier)')
+    s=once(s, 'tint = if (ps == 1) C.onAccent else if (ps == 2) Color.White else Color(0xFF111111)', 'tint = if (ps == 2) Color.White else C.onAccent')
+    s=once(s, '        Group(null) {\n            SSwitch(SG.Cover, "Show Album Art"', '        Group("Visible elements") {\n            SSwitch(SG.Cover, "Show Album Art"')
+    s=once(s, '        Label("Layout Style")\n        Column(Modifier.padding(horizontal = 14.dp)) { Segmented(listOf("Compact", "Normal", "Roomy"), Cfg.npSpacing.use(), { Cfg.npSpacing.set(it) }) }', '        Group("Layout style") { SChoice("Spacing", listOf("Compact", "Normal", "Roomy"), Cfg.npSpacing.use()) { Cfg.npSpacing.set(it) } }')
+    # Previous update made the independent button-shape setting obsolete; keep its stored value,
+    # expose the actual cover shape selector (above) and the live appearance preference instead.
+    s=once(s, '            SChoice("Button Style", listOf("Rounded", "Circle", "Sharp"), Cfg.btnShape.use()) { Cfg.btnShape.set(it) }', '            SRow(SG.Buttons, "Play button shape", "Matches the current song’s cover")\n            SChoice("Button appearance", listOf("Filled", "Outline"), if (Cfg.playStyle.use() == 2) 1 else 0) { Cfg.playStyle.set(if (it == 1) 2 else 1) }')
+    s=once(s, '        Group(null) {\n            val on = Cfg.vizStyle.use() != 4', '        Group("Visualizer") {\n            val on = Cfg.vizStyle.use() != 4')
+    s=once(s, '        Group("Look") {\n            val ls2 = Cfg.lyricSize.use()', '        Group("Look & timing") {\n            val ls2 = Cfg.lyricSize.use()')
+    s=once(s, '{ Label("Lyrics Position"); Column(Modifier.padding(horizontal = 14.dp)) { Segmented(listOf("Top", "Center", "Bottom"), Cfg.lyricPos.use(), { Cfg.lyricPos.set(it) }) } }', '{ Group("Lyrics position") { SChoice("Focused line", listOf("Top", "Center", "Bottom"), Cfg.lyricPos.use()) { Cfg.lyricPos.set(it) } } }')
+    s=once(s, '        // Language comes first: every language is written in itself, so anyone can find theirs\n        Group(null) {', '        // Language comes first: every language is written in itself, so anyone can find theirs\n        Group("Language & display") {')
+    s=once(s, '        Group(null) {\n            SRow(SG.Buttons, "Buttons"', '        Group("Theme & shapes") {\n            SRow(SG.Buttons, "Buttons"')
+    s=once(s, '        Group(null) {\n            SRow(SG.Motion, "Motion"', '        Group("Motion & interaction") {\n            SRow(SG.Motion, "Motion"')
+    s=once(s, '    Group(null) {\n        SSlider("Crossfade"', '    Group("Audio engine") {\n        SSlider("Crossfade"')
+    s=once(s, '        SRow(SG.Viz, "Equalizer", value = eqName, chevron = true, onClick = { Dialogs.sheet { EqSheet() } })\n    }', '    }\n    Group("Equalizer") {\n        SRow(SG.Viz, "Equalizer", value = eqName, chevron = true, onClick = { Dialogs.sheet { EqSheet() } })\n    }')
+    s=once(s, '        Group("More") {\n            SRow(SG.Account, "YouTube Account"', '        Group("Accounts & diagnostics") {\n            SRow(SG.Account, "YouTube Account"')
+    return s
+
+
+def ecosystem_screen(s):
+    s=between(s, '@Composable\nfun Group(title: String?', '/** .item */', '''@Composable
+fun Group(title: String?, content: @Composable ColumnScope.() -> Unit) {
+    val radius = Cfg.cardRadius.use().dp
+    val shape = RoundedCornerShape(radius)
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(shape).background(C.surface).border(1.dp, C.line, shape)) {
+        if (title != null) T(title.uppercase(), 11.sp, W750, C.sub, spacing = 0.55.sp, lines = 2, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 13.dp, bottom = 4.dp))
+        content()
+        Spacer(Modifier.height(4.dp))
+    }
+}
+''')
+    s=once(s, 'Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).then(if (onClick != null) Modifier.clickable { Hap.tap(); onClick() } else Modifier).padding(horizontal = 18.dp, vertical = 14.dp),\n        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {\n        Icon(ic, tint = C.sub)', 'Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).then(if (onClick != null) Modifier.clickable { Hap.tap(); onClick() } else Modifier).padding(horizontal = 14.dp, vertical = 9.dp),\n        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {\n        Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(mix(accent, 0.17f, C.surface3)), contentAlignment = Alignment.Center) { Icon(ic, size = 20.dp, tint = accent) }')
+    s=once(s, 'Column(Modifier.weight(1f)) { T(title, 15.sp, W650); if (sub.isNotEmpty()) T(sub, 13.sp, color = C.sub, lines = 3) }', 'Column(Modifier.weight(1f)) { T(title, 15.sp, W650, lines = 2); if (sub.isNotEmpty()) T(sub, 12.sp, color = C.sub, lines = 5, modifier = Modifier.padding(top = 2.dp)) }')
+    return s
+
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=pathlib.Path,default=ROOT);p.add_argument('--check',action='store_true');p.add_argument('--artifact',type=pathlib.Path);p.add_argument('--allow-changed-base',action='store_true',help='Advanced: only if you have manually reviewed the source changes; exact anchors are still required.')
     a=p.parse_args(); root=a.root.resolve(); outputs={}; allfiles=[]
@@ -1094,7 +1330,7 @@ def main():
         if not (root/rel).is_file(): raise ValueError(f'Missing new source file: {rel}')
         allfiles.append(rel)
     rel_data=json.loads((root/RELEASE).read_text(encoding='utf-8')); releases=rel_data['releases'];allfiles.append(RELEASE)
-    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION,MARKER_VERSION,SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION):
+    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION,MARKER_VERSION,SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION):
         if releases[0]['version']!='2.28.0': raise ValueError(f"Expected 2.28.0; found {releases[0]['version']}. Refusing to overwrite release history.")
         releases.insert(0,{'version':VERSION,'name':NAME,'date':'2026-12-15','notes':NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
@@ -1110,7 +1346,7 @@ def main():
     if releases[0]['version'] == VERSION:
         releases.insert(0,{'version':FIX_VERSION,'name':FIX_NAME,'date':'2026-12-15','notes':FIX_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION):
+    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in PERF_FUNCS.items():
         rel=BASE/name
@@ -1123,7 +1359,7 @@ def main():
     if releases[0]['version'] == FIX_VERSION:
         releases.insert(0,{'version':PERF_VERSION,'name':PERF_NAME,'date':'2026-12-15','notes':PERF_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION):
+    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in LYRIC_FUNCS.items():
         rel=BASE/name
@@ -1138,7 +1374,7 @@ def main():
     if releases[0]['version'] == PERF_VERSION:
         releases.insert(0,{'version':LYRIC_VERSION,'name':LYRIC_NAME,'date':'2026-12-15','notes':LYRIC_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION):
+    elif releases[0]['version'] not in (LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'LyricsCarousel.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -1152,7 +1388,7 @@ def main():
     if releases[0]['version'] == LYRIC_VERSION:
         releases.insert(0,{'version':MARKER_VERSION,'name':MARKER_NAME,'date':'2026-12-15','notes':MARKER_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION):
+    elif releases[0]['version'] not in (MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in SMOOTH_FUNCS.items():
         rel=BASE/name
@@ -1167,7 +1403,7 @@ def main():
     if releases[0]['version'] == MARKER_VERSION:
         releases.insert(0,{'version':SMOOTH_VERSION,'name':SMOOTH_NAME,'date':'2026-12-16','notes':SMOOTH_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION):
+    elif releases[0]['version'] not in (SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'PlayerUi.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -1181,7 +1417,7 @@ def main():
     if releases[0]['version'] == SMOOTH_VERSION:
         releases.insert(0,{'version':SWIPE_VERSION,'name':SWIPE_NAME,'date':'2026-12-16','notes':SWIPE_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION):
+    elif releases[0]['version'] not in (SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (('Ui.kt','06714494d9628d6c281c7385e96ba5078511692e', fullscreen_ui), ('PlayerUi.kt','c082efef5a2f929e951446358fba6970931a9dc6', fullscreen_player)):
         rel=BASE/name
@@ -1196,7 +1432,7 @@ def main():
     if releases[0]['version'] == SWIPE_VERSION:
         releases.insert(0,{'version':FULLCOVER_VERSION,'name':FULLCOVER_NAME,'date':'2026-12-16','notes':FULLCOVER_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION):
+    elif releases[0]['version'] not in (FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'PlayerUi.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -1210,7 +1446,7 @@ def main():
     if releases[0]['version'] == FULLCOVER_VERSION:
         releases.insert(0,{'version':SHAPE_VERSION,'name':SHAPE_NAME,'date':'2026-12-16','notes':SHAPE_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SHAPE_VERSION, THEME_VERSION):
+    elif releases[0]['version'] not in (SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (('PlayerUi.kt','b7f823f1b3bc775c351806e9d6e4d7f4839ecb9f', themed_player), ('NextActivity.kt','b9fe0627d141084788a9fefac4a3b8917eb10330', themed_navigation)):
         rel=BASE/name
@@ -1225,7 +1461,26 @@ def main():
     if releases[0]['version'] == SHAPE_VERSION:
         releases.insert(0,{'version':THEME_VERSION,'name':THEME_NAME,'date':'2026-12-16','notes':THEME_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] != THEME_VERSION:
+    elif releases[0]['version'] not in (THEME_VERSION, ECOSYSTEM_VERSION):
+        raise ValueError('Unexpected release version; refusing to downgrade.')
+    # The settings hub is an original repository source file. Verify its Git blob before patching.
+    for name, expected, transform in (
+        ('SettingsHub.kt', '29ae64e2b821a5b2201d3f9d136267c708df7fc2', ecosystem_hub),
+        ('SettingsScreen.kt', 'ccef61586e0c37b474d582066509ec7972d96594', ecosystem_screen),
+    ):
+        rel=BASE/name
+        if rel not in allfiles: allfiles.append(rel)
+        data=outputs[rel] if rel in outputs else (root/rel).read_bytes()
+        source=data.decode('utf-8')
+        if ECOSYSTEM_MARK.strip() in source: continue
+        if blob(data) != expected and not a.allow_changed_base:
+            raise ValueError(f'{rel} changed since the audited 2.29.9 build; refusing to overwrite newer code.')
+        result=transform(source)
+        outputs[rel]=once(result,'package com.auraos.music.next',ECOSYSTEM_MARK+'package com.auraos.music.next').encode('utf-8')
+    if releases[0]['version'] == THEME_VERSION:
+        releases.insert(0,{'version':ECOSYSTEM_VERSION,'name':ECOSYSTEM_NAME,'date':'2026-12-16','notes':ECOSYSTEM_NOTES})
+        outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
+    elif releases[0]['version'] != ECOSYSTEM_VERSION:
         raise ValueError('Unexpected release version; refusing to downgrade.')
     print(f'Validated {len(allfiles)} source/release paths; {len(outputs)} need integration.')
     if a.check: return
@@ -1237,7 +1492,7 @@ def main():
         with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
             for rel in allfiles: z.write(root/rel,rel.as_posix())
         print(f'Full drop-in replacement files: {dest}')
-    print(f'Strata Music {THEME_VERSION} — {THEME_NAME} ready for the Android build.')
+    print(f'Strata Music {ECOSYSTEM_VERSION} — {ECOSYSTEM_NAME} ready for the Android build.')
 if __name__=='__main__':
     try: main()
     except Exception as e: print(f'COHESIVE UPDATE STOPPED: {e}',file=sys.stderr);sys.exit(1)
