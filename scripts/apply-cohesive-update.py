@@ -2166,6 +2166,53 @@ def no_onnx(s):
     return s
 
 
+
+FRONT_VERSION = '2.30.6'
+FRONT_NAME = 'The Settings Ecosystem Update'
+FRONT_MARK = '// STRATA-2.30.6: foreground window stacking'
+FRONT_NOTES = [
+    'Library and settings windows now sit above the media bar, tab buttons and underlying player controls, rather than being covered by the dock.',
+    'The dock and underlying page remain mounted and are revealed during the curved, tilted swipe-back animation.',
+    'Back navigation closes the topmost window before dismissing the fullscreen player. Collection selection remains accessible.',
+    'All previous lyric engine and performance improvements are retained.'
+]
+
+def front_activity(s):
+    # There is now one window stack, all in the foreground Compose root. The
+    # library and persistent dock keep their existing positions and lifecycle.
+    start=s.index('        // Root header is behind the sliding overlay,')
+    end=s.index('\n        StackWindows(false)', start)+len('\n        StackWindows(false)')
+    s=s[:start]+s[end:]
+    s=once(s, '/** Shared full-size page stack: library below the dock, player-origin windows above Now Playing. */', '/** Full-size windows above the dock and Now Playing, with stable entries across navigation. */')
+    s=once(s, 'private fun StackWindows(abovePlayer: Boolean) {', 'private fun StackWindows() {')
+    s=once(s, '            .filter { (_, p, _) -> Nav.abovePlayer(p) == abovePlayer }.forEach { (i, p, out) ->', '            .forEach { (i, p, out) ->')
+    s=once(s, ' && (abovePlayer || !NpState.open.value)', '')
+    # Hit-test the page itself even when no horizontal-dismiss gesture is enabled.
+    # Do not consume events: sliders, scrolling and other child controls keep priority.
+    s=once(s, '                    Box(Modifier.fillMaxSize().then(gesture)) {', '''                    Box(Modifier.fillMaxSize().pointerInput(owner) {
+                        awaitPointerEventScope { while (true) { awaitPointerEvent() } }
+                    }.then(gesture)) {''')
+    s=once(s, 'LocalPageKey provides owner, LocalInlinePageHead provides true)', '''LocalPageKey provides owner, LocalInlinePageHead provides true,
+                        LocalBottom provides (WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp))''')
+    s=once(s, 'Hap.soft(); if (Nav.playerOverlay) Nav.back() else if (full) full = false else Nav.back()', 'Hap.soft(); if (Nav.stack.isNotEmpty()) Nav.back() else if (full) full = false')
+    # The root header should stay drawn behind the new foreground stack, not be
+    # recreated in the background root on every open/close.
+    s=once(s, '''        if (Nav.stack.none { !Nav.abovePlayer(it) } && Nav.leaving.value?.second?.let { !Nav.abovePlayer(it) } != true) {
+            val tid = TabsCfg.order.collectAsState().value.getOrElse(Nav.tab.value) { 2 }
+            Head(TabsCfg.NAMES[tid], TabScroll.v[tid]) { Tools(sortTab = tid) }
+        }''', '''            val tid = TabsCfg.order.collectAsState().value.getOrElse(Nav.tab.value) { 2 }
+            Head(TabsCfg.NAMES[tid], TabScroll.v[tid]) { Tools(sortTab = tid) }''')
+    sel='        AnimatedVisibility(Sel.ids.isNotEmpty(), enter = slideInVertically(Motion.enter(260)) { -it }, exit = slideOutVertically(Motion.exit(180)) { -it }) { SelectionBar() }'
+    s=once(s, sel+'\n', '')
+    s=once(s, '''        // Artist/album windows from the fullscreen player do not alter Morph or NpState.
+        // Their own inline headers move and clip with their content.
+        if (Nav.playerOverlay || Nav.leaving.value?.second?.let { Nav.abovePlayer(it) } == true) StackWindows(true)''', '''        // All opened windows are drawn last, over the dock and player. Their
+        // own inline headers travel with the window; dialogs stay above them.
+        StackWindows()
+        // Keep the active multi-selection toolbar usable on collection pages.
+        AnimatedVisibility(Sel.ids.isNotEmpty() && (!full || Nav.stack.isNotEmpty()), enter = slideInVertically(Motion.enter(260)) { -it }, exit = slideOutVertically(Motion.exit(180)) { -it }) { SelectionBar() }''')
+    return s
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=pathlib.Path,default=ROOT);p.add_argument('--check',action='store_true');p.add_argument('--artifact',type=pathlib.Path);p.add_argument('--allow-changed-base',action='store_true',help='Advanced: only if you have manually reviewed the source changes; exact anchors are still required.')
     a=p.parse_args(); root=a.root.resolve(); outputs={}; allfiles=[]
@@ -2183,7 +2230,7 @@ def main():
         if not (root/rel).is_file(): raise ValueError(f'Missing new source file: {rel}')
         allfiles.append(rel)
     rel_data=json.loads((root/RELEASE).read_text(encoding='utf-8')); releases=rel_data['releases'];allfiles.append(RELEASE)
-    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION,MARKER_VERSION,SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
+    if releases[0]['version'] not in (VERSION,FIX_VERSION,PERF_VERSION,LYRIC_VERSION,MARKER_VERSION,SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION, FRONT_VERSION):
         if releases[0]['version']!='2.28.0': raise ValueError(f"Expected 2.28.0; found {releases[0]['version']}. Refusing to overwrite release history.")
         releases.insert(0,{'version':VERSION,'name':NAME,'date':'2026-12-15','notes':NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
@@ -2199,7 +2246,7 @@ def main():
     if releases[0]['version'] == VERSION:
         releases.insert(0,{'version':FIX_VERSION,'name':FIX_NAME,'date':'2026-12-15','notes':FIX_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
+    elif releases[0]['version'] not in (FIX_VERSION, PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION, FRONT_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in PERF_FUNCS.items():
         rel=BASE/name
@@ -2212,7 +2259,7 @@ def main():
     if releases[0]['version'] == FIX_VERSION:
         releases.insert(0,{'version':PERF_VERSION,'name':PERF_NAME,'date':'2026-12-15','notes':PERF_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
+    elif releases[0]['version'] not in (PERF_VERSION, LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION, FRONT_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in LYRIC_FUNCS.items():
         rel=BASE/name
@@ -2227,7 +2274,7 @@ def main():
     if releases[0]['version'] == PERF_VERSION:
         releases.insert(0,{'version':LYRIC_VERSION,'name':LYRIC_NAME,'date':'2026-12-15','notes':LYRIC_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
+    elif releases[0]['version'] not in (LYRIC_VERSION, MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION, FRONT_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'LyricsCarousel.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -2241,7 +2288,7 @@ def main():
     if releases[0]['version'] == LYRIC_VERSION:
         releases.insert(0,{'version':MARKER_VERSION,'name':MARKER_NAME,'date':'2026-12-15','notes':MARKER_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
+    elif releases[0]['version'] not in (MARKER_VERSION, SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION, FRONT_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, transform in SMOOTH_FUNCS.items():
         rel=BASE/name
@@ -2256,7 +2303,7 @@ def main():
     if releases[0]['version'] == MARKER_VERSION:
         releases.insert(0,{'version':SMOOTH_VERSION,'name':SMOOTH_NAME,'date':'2026-12-16','notes':SMOOTH_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
+    elif releases[0]['version'] not in (SMOOTH_VERSION, SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION, FRONT_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'PlayerUi.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -2270,7 +2317,7 @@ def main():
     if releases[0]['version'] == SMOOTH_VERSION:
         releases.insert(0,{'version':SWIPE_VERSION,'name':SWIPE_NAME,'date':'2026-12-16','notes':SWIPE_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
+    elif releases[0]['version'] not in (SWIPE_VERSION, FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION, FRONT_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (('Ui.kt','06714494d9628d6c281c7385e96ba5078511692e', fullscreen_ui), ('PlayerUi.kt','c082efef5a2f929e951446358fba6970931a9dc6', fullscreen_player)):
         rel=BASE/name
@@ -2285,7 +2332,7 @@ def main():
     if releases[0]['version'] == SWIPE_VERSION:
         releases.insert(0,{'version':FULLCOVER_VERSION,'name':FULLCOVER_NAME,'date':'2026-12-16','notes':FULLCOVER_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
+    elif releases[0]['version'] not in (FULLCOVER_VERSION, SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION, FRONT_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'PlayerUi.kt'
     if rel not in allfiles: allfiles.append(rel)
@@ -2299,7 +2346,7 @@ def main():
     if releases[0]['version'] == FULLCOVER_VERSION:
         releases.insert(0,{'version':SHAPE_VERSION,'name':SHAPE_NAME,'date':'2026-12-16','notes':SHAPE_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
+    elif releases[0]['version'] not in (SHAPE_VERSION, THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION, FRONT_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (('PlayerUi.kt','b7f823f1b3bc775c351806e9d6e4d7f4839ecb9f', themed_player), ('NextActivity.kt','b9fe0627d141084788a9fefac4a3b8917eb10330', themed_navigation)):
         rel=BASE/name
@@ -2314,7 +2361,7 @@ def main():
     if releases[0]['version'] == SHAPE_VERSION:
         releases.insert(0,{'version':THEME_VERSION,'name':THEME_NAME,'date':'2026-12-16','notes':THEME_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
+    elif releases[0]['version'] not in (THEME_VERSION, ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION, FRONT_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     # The settings hub is an original repository source file. Verify its Git blob before patching.
     for name, expected, transform in (
@@ -2333,7 +2380,7 @@ def main():
     if releases[0]['version'] == THEME_VERSION:
         releases.insert(0,{'version':ECOSYSTEM_VERSION,'name':ECOSYSTEM_NAME,'date':'2026-12-16','notes':ECOSYSTEM_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
+    elif releases[0]['version'] not in (ECOSYSTEM_VERSION, DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION, FRONT_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     rel=BASE/'SettingsHub.kt'
     data=outputs[rel] if rel in outputs else (root/rel).read_bytes()
@@ -2346,7 +2393,7 @@ def main():
     if releases[0]['version'] == ECOSYSTEM_VERSION:
         releases.insert(0,{'version':DISCORD_VERSION,'name':DISCORD_NAME,'date':'2026-12-16','notes':DISCORD_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
+    elif releases[0]['version'] not in (DISCORD_VERSION, NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION, FRONT_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (
         ('Ui.kt', 'd19b2456b0b97b8bd1d34dd0c37f78b5f320c5b8', navigation_ui),
@@ -2365,7 +2412,7 @@ def main():
     if releases[0]['version'] == DISCORD_VERSION:
         releases.insert(0,{'version':NAV_VERSION,'name':NAV_NAME,'date':'2026-12-16','notes':NAV_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
+    elif releases[0]['version'] not in (NAV_VERSION, PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION, FRONT_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (
         ('NextActivity.kt', '27a0083fcf42126ab0858d6f98a861bf93485146', responsive_activity),
@@ -2385,7 +2432,7 @@ def main():
     if releases[0]['version'] == NAV_VERSION:
         releases.insert(0,{'version':PLAYBACK_VERSION,'name':PLAYBACK_NAME,'date':'2026-12-16','notes':PLAYBACK_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION):
+    elif releases[0]['version'] not in (PLAYBACK_VERSION, OVERLAY_VERSION, VOICE_VERSION, FRONT_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     for name, expected, transform in (
         ('Ui.kt', 'b4a0b418da0ca321cb43c062ae46a7644d5e5e99', overlay_ui),
@@ -2407,7 +2454,7 @@ def main():
     if releases[0]['version'] == PLAYBACK_VERSION:
         releases.insert(0,{'version':OVERLAY_VERSION,'name':OVERLAY_NAME,'date':'2026-12-16','notes':OVERLAY_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] not in (OVERLAY_VERSION, VOICE_VERSION):
+    elif releases[0]['version'] not in (OVERLAY_VERSION, VOICE_VERSION, FRONT_VERSION):
         raise ValueError('Unexpected release version; refusing to downgrade.')
     # Voice engine changes include native C and the build dependency list.
     for rel, expected, transform in (
@@ -2435,7 +2482,19 @@ def main():
     if releases[0]['version'] == OVERLAY_VERSION:
         releases.insert(0,{'version':VOICE_VERSION,'name':VOICE_NAME,'date':'2026-12-16','notes':VOICE_NOTES})
         outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
-    elif releases[0]['version'] != VOICE_VERSION:
+    elif releases[0]['version'] not in (VOICE_VERSION, FRONT_VERSION):
+        raise ValueError('Unexpected release version; refusing to downgrade.')
+    rel=BASE/'NextActivity.kt'
+    data=outputs[rel] if rel in outputs else (root/rel).read_bytes()
+    source=data.decode('utf-8')
+    if FRONT_MARK not in source:
+        if blob(data) != 'ffa3673ae2724f2a1e484de5b7e7264a5622e20c' and not a.allow_changed_base:
+            raise ValueError(f'{rel} changed since the prepared 2.30.5 source; refusing to overwrite newer code.')
+        outputs[rel]=once(front_activity(source),'package com.auraos.music.next',FRONT_MARK+'\npackage com.auraos.music.next').encode('utf-8')
+    if releases[0]['version'] == VOICE_VERSION:
+        releases.insert(0,{'version':FRONT_VERSION,'name':FRONT_NAME,'date':'2026-12-16','notes':FRONT_NOTES})
+        outputs[RELEASE]=(json.dumps(rel_data,ensure_ascii=False,indent=1)+'\n').encode()
+    elif releases[0]['version'] != FRONT_VERSION:
         raise ValueError('Unexpected release version; refusing to downgrade.')
     print(f'Validated {len(allfiles)} source/release paths; {len(outputs)} need integration.')
     if a.check: return
@@ -2447,7 +2506,7 @@ def main():
         with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
             for rel in allfiles: z.write(root/rel,rel.as_posix())
         print(f'Full drop-in replacement files: {dest}')
-    print(f'Strata Music {VOICE_VERSION} — {VOICE_NAME} ready for the Android build.')
+    print(f'Strata Music {FRONT_VERSION} — {FRONT_NAME} ready for the Android build.')
 if __name__=='__main__':
     try: main()
     except Exception as e: print(f'COHESIVE UPDATE STOPPED: {e}',file=sys.stderr);sys.exit(1)
